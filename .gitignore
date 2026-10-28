@@ -1,0 +1,56 @@
+# Dữ liệu người tham gia và tài sản lớn không đưa vào Git mặc định
+data/raw/*
+!data/raw/README.md
+data/processed/*
+!data/processed/README.md
+data/annotations/private/*
+models/pose/*
+!models/pose/README.md
+models/custom/*
+!models/custom/README.md
+experiments/runs/*
+!experiments/runs/README.md
+.work/
+
+# Sản phẩm build và môi trường cục bộ
+.gradle/
+**/build/
+local.properties
+.idea/
+.venv/
+__pycache__/
+*.pyc
+*.apk
+*.aab
+*.mp4
+*.mov
+*.task
+*.tflite
+*.pt
+*.pth
+~$*
+
+# Bí mật và khóa ký ứng dụng
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.pem
+*.key
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+
+# Dữ liệu đã điền cần được rà riêng trước khi đưa vào Git
+data/manifests/*
+!data/manifests/README.md
+!data/manifests/*.template.csv
+data/annotations/*
+!data/annotations/README.md
+!data/annotations/*.template.csv
+data/splits/*
+!data/splits/README.md
+!data/splits/*.template.json

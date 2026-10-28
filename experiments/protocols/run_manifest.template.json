@@ -1,0 +1,23 @@
+{
+  "status": "NOT_RUN",
+  "runId": null,
+  "deviceId": null,
+  "androidVersion": null,
+  "appVersion": null,
+  "codeRevision": null,
+  "configId": null,
+  "modelSha256": null,
+  "datasetVersion": null,
+  "splitVersion": null,
+  "templateVersion": null,
+  "plannedRunMinutes": 10,
+  "warmupMinutes": null,
+  "repeatIndex": null,
+  "screenBrightness": null,
+  "powerMode": null,
+  "ambientConditions": null,
+  "batteryMethod": null,
+  "thermalApiSupported": null,
+  "clockMappingVersion": null,
+  "notes": null
+}

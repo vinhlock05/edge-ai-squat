@@ -1,0 +1,1 @@
+﻿runId,deviceId,configId,sessionId,segmentId,frameId,timebaseId,sourceTimestampMs,inputReceivedMonoMs,poseStartMonoMs,poseCallbackMonoMs,decisionMonoMs,uiUpdatedMonoMs,poseStatus,requiredJointsValid,phase,droppedFrames,memoryPssKb,thermalStatus,batteryChargeCounterUah,batteryEnergyCounterNwh

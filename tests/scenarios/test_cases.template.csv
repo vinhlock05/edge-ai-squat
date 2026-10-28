@@ -1,0 +1,13 @@
+﻿caseId,scenario,procedure,expectedBehavior,owner,reviewer,status,actualResult,evidencePath
+TC01,Thiết lập và offline,Mở phiên khi đã tắt mạng,Model mẫu audio có sẵn và luồng tập dùng được,,,NOT_RUN,,
+TC02,Đặt máy thiếu khớp,Chưa thấy đủ các khớp bắt buộc,Chưa đánh giá C1 C2 và nhắc chỉnh máy,,,NOT_RUN,,
+TC03,Chu kỳ phù hợp mục tiêu,Tập theo clip tham chiếu có nhãn,So pha chu kỳ C1 C2 với nhãn độc lập,,,NOT_RUN,,
+TC04,Chu kỳ lệch mục tiêu,Dùng clip biên độ khác mục tiêu đã gán nhãn,Không mất chu kỳ chỉ vì biên độ chưa đạt,,,NOT_RUN,,
+TC05,Nhịp nhanh chậm,Dùng clip có nhãn thời lượng pha,Phản hồi đúng thời điểm đủ bằng chứng,,,NOT_RUN,,
+TC06,Mất dấu giữa chu kỳ,Ra khỏi khung rồi quay lại,Không nối hai nửa chu kỳ và phục hồi có điều kiện,,,NOT_RUN,,
+TC07,Pause nghỉ ra nền,Tạm dừng khi native inference chưa xong,Kết quả cũ không làm thay đổi phiên mới,,,NOT_RUN,,
+TC08,Callback lỗi timeout,Gây lỗi giả lập tại adapter khi có test harness,Cleanup đúng request không tái dùng buffer sớm,,,NOT_RUN,,
+TC09,Âm thanh quá hạn,Tạo feedback rồi đổi trạng thái phiên,Hủy câu cũ không phát lặp vô hạn,,,NOT_RUN,,
+TC10,Lưu và mở lịch sử,Kết thúc mở lại phiên đổi mẫu mặc định,Lịch sử giữ mẫu cấu hình cũ không nhân đôi,,,NOT_RUN,,
+TC11,Khung hình không đều,Replay dữ liệu với timestamp không đều,Nhịp dùng thời gian thật không đếm theo số frame,,,NOT_RUN,,
+TC12,Phiên đo dài,Chạy kịch bản 10 phút có nghỉ,Có log bộ nhớ nhiệt pin lỗi và số frame đầy đủ,,,NOT_RUN,,

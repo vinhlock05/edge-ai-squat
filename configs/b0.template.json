@@ -1,0 +1,29 @@
+{
+  "status": "TEMPLATE_NOT_RUNNABLE",
+  "configId": null,
+  "protocolVersion": null,
+  "sdkVersion": null,
+  "modelPath": null,
+  "modelSha256": null,
+  "poseVariant": "FULL",
+  "delegate": "CPU",
+  "cameraWidthPx": null,
+  "cameraHeightPx": null,
+  "targetAnalysisHz": null,
+  "templateVersion": null,
+  "requiredLandmarks": [
+    "shoulder_near",
+    "hip_near",
+    "knee_near",
+    "ankle_near"
+  ],
+  "minVisibility": null,
+  "minPresence": null,
+  "maxGapMs": null,
+  "recoveryMs": null,
+  "sourceTimebase": null,
+  "hysteresisThresholds": null,
+  "methodId": "B0",
+  "emaAlpha": null,
+  "phaseMachineVersion": null
+}

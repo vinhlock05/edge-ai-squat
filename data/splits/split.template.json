@@ -1,0 +1,11 @@
+{
+  "status": "NOT_LOCKED",
+  "version": null,
+  "pilotParticipants": [],
+  "developmentParticipants": [],
+  "testParticipants": [],
+  "plannedMainParticipants": 8,
+  "plannedDevelopmentParticipants": 5,
+  "plannedTestParticipants": 3,
+  "notes": "Split theo người trước trích feature; không tự điền sau khi xem test."
+}

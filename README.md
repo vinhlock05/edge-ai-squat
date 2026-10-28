@@ -1,0 +1,65 @@
+# Dự án Android phân tích squat bằng Edge AI
+
+Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ camera nhìn nghiêng, suy luận tại điện thoại và phản hồi bằng hình ảnh, âm thanh. Dự án dùng chung hướng nghiên cứu với seminar SE400 về Edge Computing with AI và phát triển phần ứng dụng cho SE405.
+
+**Ngày khởi tạo tài liệu: 21/10/2026.** Hiện thư mục chứa đề cương, đặc tả, kế hoạch và biểu mẫu. Chưa có ứng dụng luyện tập, dữ liệu thực nghiệm, mô hình tự huấn luyện hoặc kết quả benchmark trong thư mục này.
+
+## Bắt đầu đọc
+
+1. [Đề cương dự án](docs/01_DE_CUONG_DU_AN.md): mục tiêu, phạm vi, đóng góp và sản phẩm.
+2. [Phương pháp AI](docs/02_PHUONG_PHAP_AI.md): nghiên cứu pose, B0, P1 và giới hạn kết luận.
+3. [Kiến trúc Android](docs/03_KIEN_TRUC_ANDROID.md): module, thời gian, camera, trạng thái và phản hồi.
+4. [Dữ liệu và gán nhãn](docs/04_DU_LIEU_VA_GAN_NHAN.md): cách quay, chia người, gán nhãn và kiểm tra.
+5. [Thực nghiệm và chỉ số](docs/05_THUC_NGHIEM_VA_CHI_SO.md): chất lượng khớp, phân tích động tác, độ trễ, pin và nhiệt.
+6. [Kế hoạch và phân công](docs/06_KE_HOACH_VA_PHAN_CONG.md): nhiệm vụ ba thành viên, đầu ra và nghiệm thu.
+7. [Liên kết SE400 và SE405](docs/07_LIEN_KET_SE400_SE405.md): tái sử dụng nghiên cứu, phân biệt báo cáo hai môn.
+8. [Nguồn tham khảo](docs/08_NGUON_THAM_KHAO.md): tài liệu chính thức và cách dùng nguồn.
+9. [Cấu trúc và biểu mẫu](docs/09_CAU_TRUC_VA_BIEU_MAU.md): vị trí lưu dữ liệu, cấu hình và log.
+10. [Thiết kế CSDL và ERD](docs/10_THIET_KE_CSDL.md): sáu bảng Room, khóa, quan hệ và ràng buộc trước khi code.
+11. [Task code cho nhóm](docs/11_TASK_CODE_CHO_NHOM.md): công việc A01–A06, B01–B06, C01–C06, phụ thuộc và nghiệm thu.
+
+Bản Word để nhóm đọc và trao đổi nằm trong `docs/word/`: [đề cương](docs/word/DE_CUONG_DU_AN_EDGE_AI_SQUAT.docx) và [phân công](docs/word/KE_HOACH_VA_PHAN_CONG_NHOM_3_NGUOI.docx). Nguồn Markdown trong `docs/` phục vụ chỉnh sửa và quản lý phiên bản. Khi đổi nội dung đề cương hoặc phân công, cập nhật nguồn trước và xuất lại Word để hai bản thống nhất. ERD và backlog task là tài liệu bổ sung ngày 28/10/2026.
+
+## Thành viên
+
+| Thành viên | MSSV | Trách nhiệm chính |
+|---|---|---|
+| Tôn Vĩnh Lộc | 23520867 | Kiến trúc, camera, tích hợp và đo hiệu năng |
+| Đào Lê Bảo Ngọc | 23521019 | Mô hình pose, B0/P1 và phân tích kết quả |
+| Dương Khánh Ngọc | 23521020 | Giao diện, âm thanh, Room và điều phối dữ liệu |
+
+Cả ba cùng thu thập, gán nhãn, kiểm thử và viết báo cáo. Phân công chi tiết nằm trong tài liệu 06.
+
+## Cấu trúc thư mục
+
+```text
+edge-ai-squat/
+  docs/                  Đề cương và đặc tả nguồn
+    word/                Hai bản Word để đọc và bàn giao
+  android/               Nơi tạo dự án Android ở bước triển khai
+  research/              Thực nghiệm pose và thuật toán phân tích
+    pose/ baseline/ proposed/ optional-model/
+  configs/               Cấu hình có phiên bản và mẫu tham chiếu
+  data/                  Dữ liệu quản lý theo participant và session
+    manifests/ raw/ annotations/ processed/ splits/
+  models/                Model và hồ sơ nguồn, giấy phép, mã băm
+    pose/ custom/
+  experiments/           Protocol, log từng lượt và kết quả tổng hợp
+    protocols/ runs/ results/
+  assets/                Âm thanh và tư liệu tham chiếu
+    audio/ reference/
+  tests/scenarios/       Kịch bản kiểm thử và biên bản
+  reports/               Báo cáo, bảng số liệu và tài liệu demo
+  tools/documents/       Công cụ xuất lại tài liệu Word
+  .work/                 Bản render và kiểm tra nội bộ
+```
+
+Các thư mục mã nguồn mới được chuẩn bị vị trí; chưa có Gradle project hay pipeline Python thực thi. README tại từng thư mục nêu đầu vào và đầu ra cần tạo. Không chuyển mã AR cũ vào đây.
+
+## Làm việc trên GitHub
+
+Đọc [CONTRIBUTING.md](CONTRIBUTING.md) để nhận task, tạo nhánh và review. Repo ban đầu chỉ có tài liệu, thiết kế, biểu mẫu và khung thư mục. Chưa có CI build app hoặc issue tự động; các task được theo dõi từ tài liệu 11 cho tới khi nhóm tạo bảng công việc.
+
+## Bước tiếp theo
+
+Thực hiện pilot nhỏ để kiểm tra góc quay, tiêu chí, khả năng gán nhãn và thiết bị. Sau pilot, khóa phiên bản protocol, danh sách người phát triển/test và cấu hình trước khi thu bộ chính. Các giá trị chưa có cơ sở được giữ `null` trong mẫu cấu hình; không chạy mẫu như cấu hình đã hiệu chỉnh.

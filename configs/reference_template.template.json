@@ -1,0 +1,20 @@
+{
+  "status": "NOT_VALIDATED",
+  "templateVersion": null,
+  "sourceClips": [],
+  "reviewers": [],
+  "viewSetup": null,
+  "scope": "SQUAT_SIDE_VIEW",
+  "coordinateSystem": "ROTATED_ANALYSIS_IMAGE_PIXELS",
+  "referenceLegLengthRule": "Projected hip-knee plus knee-ankle in valid standing segment",
+  "c1": {
+    "kneeAngleRangeDeg": null,
+    "relativeHipRange": null
+  },
+  "c2": {
+    "descentDurationRangeMs": null,
+    "ascentDurationRangeMs": null
+  },
+  "phaseEnvelopes": [],
+  "evidenceRulesVersion": null
+}
