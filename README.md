@@ -18,6 +18,7 @@ Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ cam
 10. [Thiết kế CSDL và ERD](docs/10_THIET_KE_CSDL.md): sáu bảng Room, khóa, quan hệ và ràng buộc trước khi code.
 11. [Task code cho nhóm](docs/11_TASK_CODE_CHO_NHOM.md): công việc A01–A06, B01–B06, C01–C06, phụ thuộc và nghiệm thu.
 12. [Hồ sơ dữ liệu pilot](docs/12_HO_SO_DU_LIEU_PILOT.md): nguồn, quyền sử dụng, sáu video ứng viên và split theo người đang đề xuất.
+13. [Contract và bộ điều khiển phiên A02](docs/13_HOP_DONG_A02.md): trạng thái, token và trách nhiệm của các module khi tích hợp.
 
 Bản Word để nhóm đọc và trao đổi nằm trong `docs/word/`: [đề cương](docs/word/DE_CUONG_DU_AN_EDGE_AI_SQUAT.docx) và [phân công](docs/word/KE_HOACH_VA_PHAN_CONG_NHOM_3_NGUOI.docx). Nguồn Markdown trong `docs/` phục vụ chỉnh sửa và quản lý phiên bản. Khi đổi nội dung đề cương hoặc phân công, cập nhật nguồn trước và xuất lại Word để hai bản thống nhất. ERD và backlog task là tài liệu bổ sung ngày 28/10/2026.
 

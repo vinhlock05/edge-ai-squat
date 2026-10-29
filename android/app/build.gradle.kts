@@ -1,3 +1,8 @@
+import java.nio.file.Files
+import java.util.jar.Attributes
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -36,4 +41,23 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
+}
+
+// JVM test workers can misdecode non-ASCII Windows classpaths in argument files.
+// A manifest JAR contains percent-encoded file URIs and leaves other platforms unchanged.
+tasks.withType<Test>().configureEach {
+    if (System.getProperty("os.name").startsWith("Windows") && rootDir.path.any { it.code > 127 }) {
+        doFirst {
+            val manifest = Manifest().apply {
+                mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
+                mainAttributes[Attributes.Name.CLASS_PATH] =
+                    classpath.files.joinToString(" ") { it.toURI().toASCIIString() }
+            }
+            val classpathJar = Files.createTempFile("edge-squat-test-cp-", ".jar").toFile()
+            classpathJar.deleteOnExit()
+            JarOutputStream(classpathJar.outputStream(), manifest).use { }
+            classpath = files(classpathJar)
+        }
+    }
 }
