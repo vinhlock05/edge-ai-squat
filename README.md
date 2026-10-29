@@ -2,7 +2,7 @@
 
 Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ camera nhìn nghiêng, suy luận tại điện thoại và phản hồi bằng hình ảnh, âm thanh. Dự án dùng chung hướng nghiên cứu với seminar SE400 về Edge Computing with AI và phát triển phần ứng dụng cho SE405.
 
-**Ngày khởi tạo tài liệu: 21/10/2026.** Hiện thư mục chứa đề cương, đặc tả, kế hoạch và biểu mẫu. Chưa có ứng dụng luyện tập, dữ liệu thực nghiệm, mô hình tự huấn luyện hoặc kết quả benchmark trong thư mục này.
+**Ngày khởi tạo tài liệu: 21/10/2026.** Repo chứa đề cương, đặc tả, kế hoạch, biểu mẫu và app Android khung A01. Chưa có chức năng luyện tập, mô hình tự huấn luyện hoặc kết quả benchmark trong repo.
 
 ## Bắt đầu đọc
 
@@ -17,6 +17,7 @@ Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ cam
 9. [Cấu trúc và biểu mẫu](docs/09_CAU_TRUC_VA_BIEU_MAU.md): vị trí lưu dữ liệu, cấu hình và log.
 10. [Thiết kế CSDL và ERD](docs/10_THIET_KE_CSDL.md): sáu bảng Room, khóa, quan hệ và ràng buộc trước khi code.
 11. [Task code cho nhóm](docs/11_TASK_CODE_CHO_NHOM.md): công việc A01–A06, B01–B06, C01–C06, phụ thuộc và nghiệm thu.
+12. [Hồ sơ dữ liệu pilot](docs/12_HO_SO_DU_LIEU_PILOT.md): nguồn, quyền sử dụng, sáu video ứng viên và split theo người đang đề xuất.
 
 Bản Word để nhóm đọc và trao đổi nằm trong `docs/word/`: [đề cương](docs/word/DE_CUONG_DU_AN_EDGE_AI_SQUAT.docx) và [phân công](docs/word/KE_HOACH_VA_PHAN_CONG_NHOM_3_NGUOI.docx). Nguồn Markdown trong `docs/` phục vụ chỉnh sửa và quản lý phiên bản. Khi đổi nội dung đề cương hoặc phân công, cập nhật nguồn trước và xuất lại Word để hai bản thống nhất. ERD và backlog task là tài liệu bổ sung ngày 28/10/2026.
 
@@ -36,7 +37,7 @@ Cả ba cùng thu thập, gán nhãn, kiểm thử và viết báo cáo. Phân c
 edge-ai-squat/
   docs/                  Đề cương và đặc tả nguồn
     word/                Hai bản Word để đọc và bàn giao
-  android/               Nơi tạo dự án Android ở bước triển khai
+  android/               Project Android Kotlin Compose A01
   research/              Thực nghiệm pose và thuật toán phân tích
     pose/ baseline/ proposed/ optional-model/
   configs/               Cấu hình có phiên bản và mẫu tham chiếu
@@ -54,7 +55,7 @@ edge-ai-squat/
   .work/                 Bản render và kiểm tra nội bộ
 ```
 
-Các thư mục mã nguồn mới được chuẩn bị vị trí; chưa có Gradle project hay pipeline Python thực thi. README tại từng thư mục nêu đầu vào và đầu ra cần tạo. Không chuyển mã AR cũ vào đây.
+`android/` chứa project Gradle và hướng dẫn build; `research/` chưa có pipeline Python thực thi. README tại từng thư mục nêu đầu vào và đầu ra cần tạo. Không chuyển mã AR cũ vào đây.
 
 ## Làm việc trên GitHub
 

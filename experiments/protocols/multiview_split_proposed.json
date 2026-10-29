@@ -1,0 +1,10 @@
+{
+  "status": "PROPOSED_NOT_LOCKED",
+  "dataset": "Multi-View Fitness Exercise, local Subject-wise copy",
+  "exercise": "squat",
+  "view": "side",
+  "pilot": ["subject_001", "subject_002", "subject_003"],
+  "development": ["subject_004", "subject_005", "subject_006", "subject_007", "subject_008", "subject_009", "subject_010", "subject_011", "subject_012", "subject_013", "subject_014", "subject_015", "subject_016", "subject_017"],
+  "test": ["subject_018", "subject_019", "subject_020", "subject_021", "subject_022", "subject_023", "subject_024", "subject_026"],
+  "notes": "All views and source quality labels for the same person stay in the same group. Validate provenance and video usability, then lock before feature extraction and evaluation. Subject 025 has no squat files in the local inventory."
+}
