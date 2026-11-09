@@ -1,6 +1,8 @@
 import argparse
 import csv
+import io
 import itertools
+import sys
 import json
 import subprocess
 import tempfile
@@ -185,6 +187,20 @@ class RunTest(unittest.TestCase):
                 sampler.run(self.args(directory, notes="secret-serial"))
             self.assertFalse((Path(directory) / "sample").exists())
 
+    @patch.object(sampler, "read_metadata", return_value={})
+    @patch.object(sampler, "choose_device", return_value="device-id")
+    def test_unicode_run_directory_prints_on_ascii_console(self, _device, _metadata):
+        output = io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "năm 4"
+            with patch.object(sys, "stdout", output), patch.object(sampler, "collect_sample", side_effect=KeyboardInterrupt):
+                self.assertEqual(sampler.run(self.args(root)), 130)
+            self.assertTrue((root / "sample" / "manifest.json").exists())
+
+    def test_unicode_error_prints_on_ascii_console(self):
+        output = io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict")
+        with patch.object(sys, "stderr", output), patch.object(sampler, "run", side_effect=FileExistsError("năm 4")):
+            self.assertEqual(sampler.main(["--run-id", "x", "--config-id", "x"]), 2)
     def test_reject_bad_parameters_before_any_device_call(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
