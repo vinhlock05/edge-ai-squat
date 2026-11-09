@@ -1,6 +1,6 @@
 # Android Edge AI Squat
 
-Đây là project Android một module `app` dùng Kotlin và Compose. A03 bổ sung quyền camera, preview CameraX và luồng sao chép, xoay frame trên thiết bị. Nhận diện pose, Room và phân tích động tác thuộc các task tiếp theo.
+Đây là project Android một module `app` dùng Kotlin và Compose. A03 bổ sung quyền camera, preview CameraX và luồng sao chép, xoay frame trên thiết bị. A04 đang thử nghiệm nhận diện pose Full/CPU; Room và phân tích động tác thuộc các task tiếp theo.
 
 ## Phiên bản công cụ
 
@@ -55,9 +55,9 @@ Sau đó, cùng ngày, đã build riêng đúng commit A01 `245afdb9467b117ff1ad
 
 ## Camera A03
 
-Mở app, bấm **Cấp quyền camera** và chấp nhận hộp thoại Android để mở camera sau. Nếu đã từ chối vĩnh viễn, bấm **Mở cài đặt ứng dụng** để đổi quyền. Màn hình cho biết kích thước frame sau xoay và góc xoay đã áp dụng; đây là thông tin camera, không phải kết quả AI. CameraX bind preview và analyzer theo lifecycle, ưu tiên ảnh mới nhất (`KEEP_ONLY_LATEST`), không ghi hình hoặc lưu ảnh vào bộ nhớ bền.
+Mở app, bấm **Cho phép camera** và chấp nhận hộp thoại Android để mở camera sau. Nếu đã từ chối vĩnh viễn, bấm **Mở cài đặt ứng dụng** để đổi quyền. CameraX bind preview và analyzer theo lifecycle, ưu tiên ảnh mới nhất (`KEEP_ONLY_LATEST`), không ghi hình hoặc lưu ảnh vào bộ nhớ bền.
 
-Analyzer nhận RGBA, sao chép theo row/pixel stride, xoay pixel theo `ImageInfo.rotationDegrees` rồi đóng `ImageProxy` trước khi chuyển mảng pixel thuộc app cho consumer đồng bộ. Kích thước frame là kích thước sau xoay. Không giữ `ImageProxy` sau khi đóng; hiện không có hàng đợi ứng dụng hoặc consumer pose. Bấm **So sánh ảnh analyzer** để xem ảnh đã xoay bên cạnh preview; ảnh được lấy mẫu khoảng mỗi giây, chỉ giữ trong RAM và không lưu. Hai ảnh có thể khác vùng nhìn. A04 phải bổ sung admission single-flight, token `SessionToken` và quy tắc sở hữu buffer cho API pose bất đồng bộ; không gắn callback cũ vào phiên mới. Timestamp nguồn camera và mốc `elapsedRealtime` là hai miền đồng hồ riêng.
+Analyzer nhận RGBA, sao chép theo row/pixel stride, xoay pixel theo `ImageInfo.rotationDegrees` rồi đóng `ImageProxy` trước khi chuyển mảng pixel thuộc app cho consumer đồng bộ. Kích thước frame là kích thước sau xoay. Không giữ `ImageProxy` sau khi đóng. Trong bản debug có bật công cụ kiểm thử, bấm **Thông tin kiểm thử → So sánh ảnh analyzer** để xem ảnh đã xoay bên cạnh preview; ảnh được lấy mẫu khoảng mỗi giây, chỉ giữ trong RAM và không lưu. Hai ảnh có thể khác vùng nhìn. A04 dùng admission single-flight và token `SessionToken`; pose chạy đồng bộ trên worker như mô tả ở mục A04. Timestamp nguồn camera và mốc `elapsedRealtime` là hai miền đồng hồ riêng.
 
 `PreviewView` dùng `FIT_CENTER` để giữ ảnh trong khung và có thể scale hoặc có dải trống; A03 chưa cung cấp phép đổi tọa độ để vẽ landmark lên preview. Con số frame trên UI chỉ xác nhận consumer đang nhận dữ liệu, không phải phép đo FPS hay benchmark.
 
@@ -76,3 +76,36 @@ Chạy `./gradlew.ps1 :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` 
 - Người dùng đưa app ra nền rồi mở lại và xác nhận preview cùng ảnh analyzer xuất hiện lại; UI cho thấy tiếp tục nhận frame. Chưa đo độ ổn định lâu dài hay thử mọi tình huống vòng đời.
 - Chế độ so sánh ảnh đã xoay: ở hướng dọc, UI báo `480 × 640`, xoay `90°`; tại một lần xoay ngang thực tế, Android báo rotation 1 và UI báo `640 × 480`, xoay `0°`. Người dùng xác nhận hai ảnh cùng chiều và màu khi xem cả dọc và ngang, kể cả sau khi cài lại bản có sửa xử lý lỗi lifecycle. Đây là kiểm tra trực quan trên một máy, không phải chứng minh mọi sensor/góc quay; preview và analyzer có thể khác vùng nhìn.
 - Build/test/lint sau sửa thành công với 18 unit test; chưa đo FPS, độ trễ, bộ nhớ, nhiệt hay pin. A03 chưa chạy MediaPipe hoặc đánh giá động tác.
+
+## Pose Full/CPU A04 (đang triển khai)
+
+Pose Landmarker dùng `com.google.mediapipe:tasks-vision:1.0.0`, với model Full float16 được Google công bố trong [tài liệu model](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) và [hướng dẫn Android](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker/android). Tệp `pose_landmarker_full.task` do nhóm chuẩn bị, không commit binary. Ngày 29/10/2026, bản cục bộ 9.398.198 byte có SHA-256 `4eaa5eb7a98365221087693fcc286334cf0858e2eb6e15b506aa4a7ecdcec4ad`, khớp bản Full tại [URL Google](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task) khi đối chiếu. URL `latest` có thể đổi; dùng đúng hash để tái lập.
+
+Từ `android/` trong PowerShell, nếu file model nằm cạnh repo như máy hiện tại:
+
+```powershell
+$sourceModel = '..\..\pose_landmarker_full.task'
+Get-FileHash -Algorithm SHA256 -LiteralPath $sourceModel
+New-Item -ItemType Directory -Force -Path app\src\main\assets | Out-Null
+Copy-Item -LiteralPath $sourceModel -Destination app\src\main\assets\pose_landmarker_full.task
+```
+
+Đối chiếu hash trên trước khi sao chép và build lại APK; `*.task` đã được `.gitignore` loại trừ. Nếu không có đúng model trong assets, app sẽ báo lỗi khởi tạo; chỉ build thành công không chứng minh model đã được đóng gói hay chạy. Không đưa file model vào Git.
+
+A04 dùng `RunningMode.VIDEO` chạy đồng bộ trên worker riêng, thay cho `LIVE_STREAM` bất đồng bộ dự kiến ở tài liệu kiến trúc. Chỉ một request được nhận tại một thời điểm; frame đến khi bận bị bỏ. MediaPipe trả kết quả trên worker, app kiểm lại token phiên và vòng đời trước khi hiển thị. Bitmap và MPImage được giữ tới khi lệnh suy luận trả về, sau đó mới giải phóng; khi dừng/đổi phiên, inference cũ không bị giả định là đã hủy. Lần nhận frame sau phục hồi tạo lại engine theo generation. Mỗi engine nạp model vào direct buffer riêng và giữ buffer tới khi engine đóng; cách này tránh [rủi ro cùng ghi lại cache model của nhiều instance](https://github.com/google-ai-edge/mediapipe/issues/6369). Các thao tác native giữa instance được tuần tự hóa trên worker, không chặn UI. Nếu lời gọi native bị treo, worker sẽ vẫn bận và việc đóng engine phải chờ; A04 chưa có cơ chế timeout/reset an toàn. Chưa nối bộ đếm, C1/C2 hay phản hồi; đây không phải benchmark.
+
+Khung xương được phủ trực tiếp lên preview camera; có thể bấm **Ẩn khung xương** để ẩn. CameraX cung cấp phép biến đổi giữa buffer ảnh phân tích và preview qua hệ tọa độ cảm biến; app hoàn tác góc xoay đã áp dụng cho ảnh trước khi ánh xạ các điểm. Kết quả quá 500 ms kể từ lúc nhận ảnh hoặc không còn người được xóa khỏi preview; đây là ngưỡng hiển thị thử nghiệm, không phải phép đo hiệu năng. Khung xương là ước lượng, có thể trễ khi di chuyển và không phải đánh giá kỹ thuật tập. Các điểm dự đoán nằm ngoài ảnh hoặc preview không được vẽ.
+
+Màn hình tập thông thường không hiện các thông số kỹ thuật. Để nhóm kiểm thử, build bản debug bằng `./gradlew.ps1 :app:assembleDebug -PshowPoseDiagnostics=true` trong `android/` (macOS/Linux dùng `./gradlew`). Bản đó có **Thông tin kiểm thử**: bấm **Xem ảnh khớp theo frame** rồi cuộn xuống để kiểm tra điểm trên chính frame được đưa vào pose. Ảnh này được lấy mẫu khoảng một lần mỗi giây, chỉ giữ trong RAM; preview camera phía trên có thể hiển thị thời điểm khác. **So sánh ảnh analyzer** dành cho kiểm tra hướng ảnh. Build thông thường không kèm mục này; bản release không hiện mục này kể cả khi truyền tùy chọn.
+
+Trạng thái nhận diện cũng hết hạn theo tuổi frame 500 ms, kể cả khi đã ẩn khung xương; lỗi pose hiển thị thông báo ngắn trên giao diện thường. Ngưỡng này là lựa chọn hiển thị thử nghiệm: thiết bị xử lý lâu hơn 500 ms có thể luôn hiện đang chờ. Lúc xoay không tái tạo Activity, overlay đã vẽ có thể còn tới khi hết hạn. Nếu native inference treo, trạng thái sẽ trở về chờ nhưng app chưa phát hiện hay tự phục hồi tình huống đó. Chưa có kiểm thử tích hợp tự động camera–pose–UI cho các tình huống này.
+
+Token và epoch được lấy khi analyzer nhận frame, không phải khi sensor chụp. Nếu frame đã chờ trong CameraX được giao sau khi khôi phục hoặc xoay, chưa có bằng chứng chỉ bằng token để loại frame đó. Trước khi phân tích nhịp, downstream cần kiểm tra thứ tự timestamp nguồn và timebase; `taskTimestampMs` được ép tăng để MediaPipe chấp nhận và không thay thế thời gian nguồn.
+
+Ngày 29/10/2026, bản A04 đang phát triển đã build, chạy lint và 18 unit test hiện có (các test A02/A03; chưa có kiểm thử tích hợp riêng cho A04). Trên Xiaomi `2511FPC34G`, Android 16 / API 36, app đã nạp Full/CPU và hiển thị cả trạng thái không thấy người lẫn một lần trả 33 landmark trên bản trước khi bổ sung khóa native. Một tọa độ gối trong lần trả landmark nằm ngoài khung hình; chưa xác nhận được tư thế người hay độ đúng của khớp ở lần đó, nên đây chỉ chứng minh engine trả kết quả, không chứng minh chất lượng nhận diện. Sau khi bổ sung khóa, bản mới được cài lại và trả trạng thái không thấy người. Cần kiểm tra với người toàn thân nhìn rõ, kiểm tra callback cũ và phục hồi trên thiết bị, rồi đánh giá chất lượng pose bằng dữ liệu có nhãn độc lập.
+
+Ngày 09/11/2026, trên cùng model máy và Android: build, lint và 21 unit test thành công; ba test mới kiểm tra ánh xạ điểm lên ảnh có dải trống và bỏ điểm ngoài ảnh, chưa kiểm thử tích hợp PoseEngine. Khi người dùng đứng nhìn nghiêng, app trả 33 điểm; sau khi đưa bản có khung xương ra nền và mở lại, người dùng xác nhận camera hiện lại và app tiếp tục trả 33 điểm. Kiểm tra trực quan một frame đứng cho thấy các điểm vai, hông và gối bám tương đối, nhưng tay/chân có thể chồng nhau và bàn chân gần mép ảnh. Người dùng đã thực hiện squat chậm; preview ghi nhận tư thế hạ người nhưng frame khung xương được quan sát không phải đúng thời điểm thấp nhất do ảnh được lấy mẫu thưa. Chưa xác nhận độ chính xác khớp khi squat, chưa kiểm thử có hệ thống callback cũ/lifecycle lặp, và chưa có số liệu benchmark. Các ảnh màn hình dùng kiểm tra đã được xóa, không lưu vào repo.
+
+Trong lượt thử tiếp theo cùng ngày, bản phủ trực tiếp đã build/lint thành công và 25 unit test đạt. Test mới kiểm tra chuyển tọa độ qua bốn góc xoay; ba test kiểm tra hàng đợi cập nhật giao diện bỏ kết quả khi token phiên hoặc epoch đã cũ, khi đóng, và giới hạn một cập nhật đang chờ. Trên cùng điện thoại, người dùng xác nhận các điểm phủ khá khớp ở tư thế đứng, bám theo người khá mượt khi squat chậm và hiển thị ổn ở hai hướng dọc/ngang. Đây là phản hồi trực quan của một người trên một thiết bị, chưa phải đánh giá sai số hay đo độ trễ. Ảnh chụp tạm để kiểm tra được xóa, không đưa vào repo. Cần thử thêm tình huống che khuất, thay đổi kích thước preview và thiết bị khác; các test hàng đợi không thay cho test tích hợp toàn bộ PoseEngine và camera.
+
+Sau khi thu gọn giao diện theo phản hồi, bản debug mặc định đã được cài và mở trên cùng điện thoại: màn hình hiện camera, trạng thái nhận diện và nút ẩn/hiện khung xương, không hiển thị thông số kỹ thuật. Sau khi đưa app ra nền và mở lại bằng ADB, giao diện camera xuất hiện và pose trả trạng thái không thấy người; đây là một lượt kiểm tra phục hồi, không thay cho test lifecycle lặp. Build/test/lint thành công với 25 unit test, lint 0 lỗi và 11 cảnh báo. Đã build thành công bản debug có `-PshowPoseDiagnostics=true` và kiểm tra cấu hình bật; sau đó build lại bản mặc định với tùy chọn tắt. Chưa kiểm tra giao diện release hoặc toàn bộ thiết bị.
