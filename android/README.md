@@ -109,3 +109,23 @@ Ngày 09/11/2026, trên cùng model máy và Android: build, lint và 21 unit te
 Trong lượt thử tiếp theo cùng ngày, bản phủ trực tiếp đã build/lint thành công và 25 unit test đạt. Test mới kiểm tra chuyển tọa độ qua bốn góc xoay; ba test kiểm tra hàng đợi cập nhật giao diện bỏ kết quả khi token phiên hoặc epoch đã cũ, khi đóng, và giới hạn một cập nhật đang chờ. Trên cùng điện thoại, người dùng xác nhận các điểm phủ khá khớp ở tư thế đứng, bám theo người khá mượt khi squat chậm và hiển thị ổn ở hai hướng dọc/ngang. Đây là phản hồi trực quan của một người trên một thiết bị, chưa phải đánh giá sai số hay đo độ trễ. Ảnh chụp tạm để kiểm tra được xóa, không đưa vào repo. Cần thử thêm tình huống che khuất, thay đổi kích thước preview và thiết bị khác; các test hàng đợi không thay cho test tích hợp toàn bộ PoseEngine và camera.
 
 Sau khi thu gọn giao diện theo phản hồi, bản debug mặc định đã được cài và mở trên cùng điện thoại: màn hình hiện camera, trạng thái nhận diện và nút ẩn/hiện khung xương, không hiển thị thông số kỹ thuật. Sau khi đưa app ra nền và mở lại bằng ADB, giao diện camera xuất hiện và pose trả trạng thái không thấy người; đây là một lượt kiểm tra phục hồi, không thay cho test lifecycle lặp. Build/test/lint thành công với 25 unit test, lint 0 lỗi và 11 cảnh báo. Đã build thành công bản debug có `-PshowPoseDiagnostics=true` và kiểm tra cấu hình bật; sau đó build lại bản mặc định với tùy chọn tắt. Chưa kiểm tra giao diện release hoặc toàn bộ thiết bị.
+
+## Trace camera–pose–UI A06 (chỉ kiểm thử, mặc định tắt)
+
+Để chủ động thu trace, build bản **debug** bằng `./gradlew.ps1 :app:assembleDebug -PcollectPoseTrace=true` (macOS/Linux: `./gradlew`). Bản debug thông thường không truyền tùy chọn này không thu trace; bản release không bật trace dù truyền tùy chọn. Cài, mở app và để camera chạy theo kịch bản; sau đó bấm **Dừng ghi kiểm thử** trên bản debug và chờ vài giây. Nút chỉ có ở bản opt-in. Việc khởi động recorder và hash asset chạy nền; frame trước khi recorder sẵn sàng không được ghi.
+
+Log nằm trong `files/pose-traces/<UUID>/` riêng tư của app, gồm `metadata.csv`, `events.csv`, `summary.csv`; không chứa video, ảnh hoặc tọa độ landmark. `summary.csv` chỉ xuất hiện sau khi writer flush thành công. Nếu app chết hoặc bộ ghi chưa dừng xong, summary có thể vắng; không xem run đó là hoàn chỉnh. Danh sách UUID:
+
+```powershell
+adb shell run-as vn.edu.se405.edgeaisquat ls files/pose-traces
+python research/benchmark/pull_pose_trace.py --run-id <UUID> --destination experiments/runs/<ten-thu-muc-moi>
+python research/benchmark/summarize_pose_trace.py experiments/runs/<ten-thu-muc-moi>
+```
+
+Hai lệnh Python chạy từ gốc repo; không nhập dấu `<` và `>` trong giá trị thật. Nếu nhiều máy ADB, thêm `--serial <serial>` cho lệnh xuất. Thư mục đích phải chưa tồn tại, script không ghi đè. `experiments/runs/` bị Git bỏ qua; không đưa log lên Git. `run-as` yêu cầu APK debuggable và ADB đã cấp quyền. Bản opt-in tự tạo một run mới khi Activity tái tạo; xem từng run riêng.
+
+Mốc ghi bằng `elapsedRealtimeNanos`: callback CameraX tới analyzer (`CAMERA_INGRESS`), admission/drop, đầu/cuối lệnh đồng bộ `detectForVideo`, callback và cập nhật trạng thái Compose (`UI_APPLIED`). `source_timestamp_ns` thuộc miền nguồn CameraX riêng; không trừ với đồng hồ app khi chưa đồng bộ. `UI_APPLIED` chỉ là cập nhật state, chưa chứng minh pixel được hiển thị. Khoảng `POSE_START` → `POSE_END` xấp xỉ wall time lời gọi `detectForVideo` và còn gồm overhead ghi marker đầu; đây chưa phải suy luận lõi. CameraX `KEEP_ONLY_LATEST` có thể bỏ frame trước analyzer; số đó không được log này quan sát.
+
+Writer dùng hàng đợi hữu hạn, không chặn pipeline chờ I/O. Phải kiểm `dropped_full`, `failed_writes`, `pending`, `writer_failed`; dù các trường không báo lỗi, frame đang chạy tại lúc dừng hoặc xoay có thể thiếu mốc sau cùng (right-censored). Chỉ tính những cặp mốc đầy đủ và hợp lệ, báo số mẫu và unmatched; không suy FPS sensor từ các callback. Ghi nhận overhead của tracing và không gọi thử ngắn là benchmark chính thức. File trace chưa có giới hạn dung lượng tự động: cần chủ động dừng và kiểm tra bộ nhớ trống.
+
+Metadata ghi hash của asset được đọc riêng, cùng hash mong đợi và kết quả so khớp; việc này chưa xác minh byte thật mà MediaPipe tiêu thụ. Tên Full/CPU là cấu hình dự kiến; nếu hash không khớp, không báo kết quả như cấu hình Full đã kiểm chứng. Công cụ tổng hợp không tự đọc metadata; cần xem `asset_matches_expected` và cấu hình trước khi diễn giải. Trace chưa lưu sessionId/segmentId/engine generation hay mốc quyết định/feedback, chưa là benchmark toàn bộ phiên vì A05 và C03/C04 chưa tích hợp.
