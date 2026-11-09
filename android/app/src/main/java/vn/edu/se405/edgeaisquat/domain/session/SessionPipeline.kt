@@ -56,14 +56,15 @@ class SessionPipeline(
     private var lastSourceMs: Long? = null
     private var lastFrameId: Long? = null
     // Bounded provenance for frames accepted within the current segment.
-    private val evidenceIngress = LinkedHashMap<Long, Long>()
+    private data class EvidenceTime(val ingressMs: Long, val callbackMs: Long)
+    private val evidenceTimes = LinkedHashMap<Long, EvidenceTime>()
     private var analyzerUnavailable = false
 
     private fun resetAnalyzer() {
         timebase = null
         lastSourceMs = null
         lastFrameId = null
-        evidenceIngress.clear()
+        evidenceTimes.clear()
         analyzerUnavailable = try {
             analyzer.reset()
             false
@@ -109,9 +110,9 @@ class SessionPipeline(
         timebase = metadata.sourceTimebaseId
         lastSourceMs = metadata.sourceTimestampMs
         lastFrameId = metadata.frameId
-        evidenceIngress[metadata.frameId] = metadata.inputReceivedMonoMs
-        if (evidenceIngress.size > MAX_EVIDENCE_FRAMES) {
-            evidenceIngress.remove(evidenceIngress.keys.first())
+        evidenceTimes[metadata.frameId] = EvidenceTime(metadata.inputReceivedMonoMs, observation.callbackMonoMs)
+        if (evidenceTimes.size > MAX_EVIDENCE_FRAMES) {
+            evidenceTimes.remove(evidenceTimes.keys.first())
         }
 
         val outputs = mutableListOf<PipelineOutput>()
@@ -140,8 +141,10 @@ class SessionPipeline(
                 }
                 is AnalysisSignal.Assessment -> {
                     val event = signal.event
+                    val evidence = evidenceTimes[event.evidenceFrameId]
                     if (event.token == metadata.token &&
-                        evidenceIngress[event.evidenceFrameId] == event.evidenceIngressMonoMs &&
+                        evidence != null && evidence.ingressMs == event.evidenceIngressMonoMs &&
+                        event.decisionMonoMs >= evidence.callbackMs &&
                         session.snapshot().canAssess && session.accepts(event.token)) {
                         outputs.add(PipelineOutput.Assessment(event))
                     } else rejected.add("assessment_rejected")
