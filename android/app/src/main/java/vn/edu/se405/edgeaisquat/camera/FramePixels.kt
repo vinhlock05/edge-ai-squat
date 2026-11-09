@@ -3,6 +3,7 @@ package vn.edu.se405.edgeaisquat.camera
 import android.graphics.Matrix
 import java.nio.ByteBuffer
 import vn.edu.se405.edgeaisquat.domain.contract.SessionToken
+import vn.edu.se405.edgeaisquat.telemetry.FrameTrace
 
 /** App-owned ARGB pixels, already rotated clockwise into the target orientation. */
 data class OrientedFrame(
@@ -16,6 +17,7 @@ data class OrientedFrame(
     /** Snapshot of the sensor-to-buffer transform for this exact input frame. */
     val sensorToBuffer: Matrix,
     val pixels: IntArray,
+    val trace: FrameTrace? = null,
 )
 
 /** Copies a CameraX RGBA plane; honors padding, buffer position and pixel stride. */

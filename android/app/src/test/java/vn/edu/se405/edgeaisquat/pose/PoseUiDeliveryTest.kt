@@ -47,6 +47,20 @@ class PoseUiDeliveryTest {
         assertFalse(delivery.submit(token, 0) { { applied++ } })
     }
 
+    @Test fun reportsPendingStaleAndClosedDiscards() {
+        val session = SessionController("session")
+        val token = requireNotNull(session.currentToken())
+        val queue = ArrayDeque<Runnable>()
+        val discarded = mutableListOf<UiDiscard>()
+        val delivery = PoseUiDelivery({ queue.add(it) }) { candidate, _ -> session.accepts(candidate) }
+        assertTrue(delivery.submit(token, 0, onDiscard = { discarded.add(it) }) { {} })
+        assertFalse(delivery.submit(token, 0, onDiscard = { discarded.add(it) }) { {} })
+        session.dispatch(SessionCommand.PAUSE)
+        queue.remove().run()
+        delivery.close()
+        assertFalse(delivery.submit(token, 0, onDiscard = { discarded.add(it) }) { {} })
+        assertEquals(listOf(UiDiscard.PENDING, UiDiscard.STALE, UiDiscard.CLOSED), discarded)
+    }
     @Test fun releasesSlotWhenPostingFails() {
         val session = SessionController("session")
         val token = requireNotNull(session.currentToken())
@@ -56,12 +70,14 @@ class PoseUiDeliveryTest {
             if (shouldFail) throw IllegalStateException("post failed")
             queue.add(it)
         }) { candidate, _ -> session.accepts(candidate) }
+        val discarded = mutableListOf<UiDiscard>()
         try {
-            delivery.submit(token, 0) { {} }
+            delivery.submit(token, 0, onDiscard = { discarded.add(it) }) { {} }
         } catch (_: IllegalStateException) {
             shouldFail = false
         }
         assertTrue(delivery.submit(token, 0) { {} })
         assertEquals(1, queue.size)
+        assertEquals(listOf(UiDiscard.ERROR), discarded)
     }
 }

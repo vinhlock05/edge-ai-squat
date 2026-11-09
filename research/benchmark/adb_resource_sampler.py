@@ -332,7 +332,8 @@ def run(args: argparse.Namespace) -> int:
         if manifest["sampling_start_utc"] is not None:
             manifest["sampling_end_utc"] = ended
         atomic_json(run_dir / "manifest.json", manifest)
-    print(f"{status}: {manifest['samples']} samples in {run_dir}")
+    message = f"{status}: {manifest['samples']} samples in {run_dir}"
+    print(message.encode("ascii", "backslashreplace").decode("ascii"))
     return {"completed": 0, "completed_with_errors": 3, "interrupted": 130, "failed": 1}[status]
 
 
@@ -352,7 +353,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return run(parser.parse_args(argv))
     except (ValueError, FileExistsError, AdbError, OSError) as exc:
-        print(f"Lỗi: {type(exc).__name__}: {exc}", file=sys.stderr)
+        message = f"Lỗi: {type(exc).__name__}: {exc}"
+        print(message.encode("ascii", "backslashreplace").decode("ascii"), file=sys.stderr)
         return 2
 
 
