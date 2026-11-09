@@ -129,6 +129,28 @@ class SessionPipelineTest {
     }
 
     @Test
+    fun assessmentDecisionCannotPrecedeEvidencePoseCallback() {
+        val fake = FakeAnalyzer()
+        val pipeline = pipeline(fake)
+        active(pipeline)
+        val token = requireNotNull(pipeline.currentToken())
+
+        // Frame 1 arrives at t=1; its pose callback is at t=2.
+        fake.signals = listOf(AnalysisSignal.Assessment(event(token).copy(decisionMonoMs = 1)))
+        val beforeEvidencePose = pipeline.observe(observation(token, 1))
+        assertTrue(beforeEvidencePose.assessments.isEmpty())
+        assertEquals(listOf("assessment_rejected"), beforeEvidencePose.rejectedSignals)
+
+        // A decision about frame 1 may be delivered later, as long as it follows frame 1's callback.
+        fake.signals = listOf(
+            AnalysisSignal.Assessment(event(token, id = "valid-earlier-decision")),
+        )
+        val afterSecondPose = pipeline.observe(observation(token, 2))
+        assertTrue(afterSecondPose.rejectedSignals.isEmpty())
+        assertEquals(listOf("valid-earlier-decision"), afterSecondPose.assessments.map { it.eventId })
+    }
+
+    @Test
     fun assessmentAndRepetitionEffectsPreserveTheirRelativeOrder() {
         val fake = FakeAnalyzer()
         val pipeline = pipeline(fake)
