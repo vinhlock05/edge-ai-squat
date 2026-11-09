@@ -1,5 +1,6 @@
 package vn.edu.se405.edgeaisquat.domain.session
 
+import java.util.concurrent.atomic.AtomicBoolean
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentEvent
 import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.SessionToken
@@ -39,129 +40,208 @@ data class AnalysisDelivery(
 data class PipelineCommandDelivery(val result: SessionResult, val analyzerReady: Boolean)
 
 /**
- * Serial integration boundary; no B0/P1, feedback, persistence or lifecycle wiring is
- * supplied here. Route ALL commands and observations through this object on a single
- * worker; do not mutate [session] directly or conflate the returned effects/events.
- * Calls are synchronized for safety, but the analyzer must be lightweight:
- * it runs inside the lock and must not block the UI or do disk/network I/O.
+ * A bounded integration boundary. Call [observe] only from a worker: it can execute
+ * analyzer code, which may block. An atomic admission gate prevents concurrent analyzer
+ * and reset calls and never queues observations. Lifecycle commands use only a short
+ * state lock; they invalidate the token immediately without waiting for analyzer code.
  *
- * Source timestamps are compared only within their source timebase and active segment.
- * The task timestamp and the app monotonic clock are not used as movement timestamps.
+ * Pending resets run on the next admitted observation for a current observable token,
+ * including in PREPARING/READY/RECOVERING. START fails closed until reset succeeds.
+ * The caller must process ALL effects and outputs. Their return from different threads
+ * is not ordered; an ordered bounded event sink is still required before integration.
  */
 class SessionPipeline(
     private val session: SessionController,
     private val analyzer: MotionAnalyzer,
 ) {
+    private val stateLock = Any()
+    private val admission = AtomicBoolean(false)
     private var timebase: String? = null
     private var lastSourceMs: Long? = null
     private var lastFrameId: Long? = null
-    // Bounded provenance for frames accepted within the current segment.
     private data class EvidenceTime(val ingressMs: Long, val callbackMs: Long)
     private val evidenceTimes = LinkedHashMap<Long, EvidenceTime>()
-    private var analyzerUnavailable = false
+    private var stateEpoch = 0L
+    private var resetVersion = 0L
+    private var resetPending = false
+    private var resetFailed = false
 
-    private fun resetAnalyzer() {
+    private fun analyzerReadyLocked() = !resetPending && !resetFailed
+
+    private fun clearEvidenceLocked() {
         timebase = null
         lastSourceMs = null
         lastFrameId = null
         evidenceTimes.clear()
-        analyzerUnavailable = try {
-            analyzer.reset()
-            false
-        } catch (_: Exception) {
-            true
-        }
     }
 
-    @Synchronized
-    fun snapshot(): SessionSnapshot = session.snapshot()
-
-    @Synchronized
-    fun currentToken(): SessionToken? = session.currentToken()
-
-    /** Return every SessionEffect to the caller, including interrupted repetitions. */
-    @Synchronized
-    fun dispatch(command: SessionCommand, token: SessionToken? = null): PipelineCommandDelivery {
-        val before = session.currentToken()
-        val result = session.dispatch(command, token)
-        if (result is SessionResult.Accepted && before != session.currentToken()) {
-            resetAnalyzer()
-        }
-        return PipelineCommandDelivery(result, !analyzerUnavailable)
+    private fun requestResetLocked() {
+        resetVersion++
+        resetPending = true
+        resetFailed = false
     }
 
-    /** Does not synthesize an assessment or a repetition when no analyzer is available. */
-    @Synchronized
+    fun snapshot(): SessionSnapshot = synchronized(stateLock) { session.snapshot() }
+
+    fun currentToken(): SessionToken? = synchronized(stateLock) { session.currentToken() }
+
+    /** Every returned SessionEffect must be processed, including interruptions. */
+    fun dispatch(command: SessionCommand, token: SessionToken? = null): PipelineCommandDelivery =
+        synchronized(stateLock) {
+            if (command == SessionCommand.START && !analyzerReadyLocked()) {
+                return@synchronized PipelineCommandDelivery(
+                    SessionResult.Rejected(session.snapshot(), "Analyzer reset pending or failed"), false,
+                )
+            }
+            val before = session.currentToken()
+            val result = session.dispatch(command, token)
+            if (result is SessionResult.Accepted && before != session.currentToken()) {
+                stateEpoch++
+                clearEvidenceLocked()
+                // START follows an observable, non-ACTIVE state in which analyzer has
+                // not processed poses. A completed reset already leaves it clean.
+                if (command != SessionCommand.START) requestResetLocked()
+            }
+            PipelineCommandDelivery(result, analyzerReadyLocked())
+        }
+
+    /**
+     * No fake observation or assessment is synthesized. This method blocks its caller
+     * during analyzer/reset and must never run on the UI thread. A concurrent call is
+     * rejected instead of queued. Direct SessionController writes bypass this safety.
+     */
     fun observe(observation: PoseObservation): AnalysisDelivery {
-        val metadata = observation.metadata
-        if (!session.snapshot().canAssess || !session.accepts(metadata.token)) {
-            return AnalysisDelivery(false, "inactive_or_stale_token", analyzerReady = !analyzerUnavailable)
+        if (!admission.compareAndSet(false, true)) {
+            return synchronized(stateLock) {
+                AnalysisDelivery(false, "analyzer_busy", analyzerReady = analyzerReadyLocked())
+            }
         }
-        if (analyzerUnavailable) return AnalysisDelivery(false, "analyzer_unavailable", analyzerReady = false)
-        if (timebase != null && timebase != metadata.sourceTimebaseId) {
-            return AnalysisDelivery(false, "source_timebase_changed", analyzerReady = true)
-        }
-        if (lastSourceMs != null && metadata.sourceTimestampMs <= requireNotNull(lastSourceMs)) {
-            return AnalysisDelivery(false, "source_timestamp_not_increasing", analyzerReady = true)
-        }
-        if (lastFrameId != null && metadata.frameId <= requireNotNull(lastFrameId)) {
-            return AnalysisDelivery(false, "frame_id_not_increasing", analyzerReady = true)
-        }
-        timebase = metadata.sourceTimebaseId
-        lastSourceMs = metadata.sourceTimestampMs
-        lastFrameId = metadata.frameId
-        evidenceTimes[metadata.frameId] = EvidenceTime(metadata.inputReceivedMonoMs, observation.callbackMonoMs)
-        if (evidenceTimes.size > MAX_EVIDENCE_FRAMES) {
-            evidenceTimes.remove(evidenceTimes.keys.first())
-        }
+        try {
+            val token = observation.metadata.token
+            val pendingVersion = synchronized(stateLock) {
+                if (!session.accepts(token)) {
+                    return AnalysisDelivery(false, "inactive_or_stale_token", analyzerReady = analyzerReadyLocked())
+                }
+                if (resetPending) resetVersion else null
+            }
+            if (pendingVersion != null) {
+                // Reset never runs concurrently with analyze and never holds stateLock.
+                val success = try {
+                    analyzer.reset()
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                synchronized(stateLock) {
+                    if (resetVersion != pendingVersion) {
+                        return AnalysisDelivery(false, "reset_superseded", analyzerReady = false)
+                    }
+                    resetPending = false
+                    resetFailed = !success
+                    if (!session.accepts(token)) {
+                        return AnalysisDelivery(false, "inactive_or_stale_token", analyzerReady = analyzerReadyLocked())
+                    }
+                    if (!success) return AnalysisDelivery(false, "analyzer_reset_failed", analyzerReady = false)
+                }
+            }
 
-        val outputs = mutableListOf<PipelineOutput>()
-        val rejected = mutableListOf<String>()
-        val signals = try {
-            analyzer.analyze(observation)
-        } catch (_: Exception) {
-            // Partial analyzer state is untrustworthy; interrupt the open repetition.
-            val lost = session.dispatch(SessionCommand.TRACKING_LOST, metadata.token)
-            resetAnalyzer()
-            return AnalysisDelivery(false, "analyzer_failed", outputs =
-                (lost as? SessionResult.Accepted)?.effects.orEmpty().map { PipelineOutput.Effect(it) },
-                analyzerReady = !analyzerUnavailable)
-        }
-        for (signal in signals) {
-            when (signal) {
-                is AnalysisSignal.BeginRepetition -> {
-                    val result = session.beginRepetition(metadata.token, signal.repetitionId)
-                    if (result is SessionResult.Accepted) outputs.addAll(result.effects.map { PipelineOutput.Effect(it) })
-                    else rejected.add("begin_rejected")
+            val observedEpoch = synchronized(stateLock) {
+                val metadata = observation.metadata
+                if (!session.snapshot().canAssess || !session.accepts(token)) {
+                    return AnalysisDelivery(false, "inactive_or_stale_token", analyzerReady = analyzerReadyLocked())
                 }
-                is AnalysisSignal.CompleteRepetition -> {
-                    val result = session.completeRepetition(metadata.token, signal.repetitionId)
-                    if (result is SessionResult.Accepted) outputs.addAll(result.effects.map { PipelineOutput.Effect(it) })
-                    else rejected.add("complete_rejected")
+                if (!analyzerReadyLocked()) return AnalysisDelivery(false, "analyzer_unavailable", analyzerReady = false)
+                if (timebase != null && timebase != metadata.sourceTimebaseId) {
+                    return AnalysisDelivery(false, "source_timebase_changed", analyzerReady = true)
                 }
-                is AnalysisSignal.Assessment -> {
-                    val event = signal.event
-                    val evidence = evidenceTimes[event.evidenceFrameId]
-                    if (event.token == metadata.token &&
-                        evidence != null && evidence.ingressMs == event.evidenceIngressMonoMs &&
-                        event.decisionMonoMs >= evidence.callbackMs &&
-                        session.snapshot().canAssess && session.accepts(event.token)) {
-                        outputs.add(PipelineOutput.Assessment(event))
-                    } else rejected.add("assessment_rejected")
+                if (lastSourceMs != null && metadata.sourceTimestampMs <= requireNotNull(lastSourceMs)) {
+                    return AnalysisDelivery(false, "source_timestamp_not_increasing", analyzerReady = true)
+                }
+                if (lastFrameId != null && metadata.frameId <= requireNotNull(lastFrameId)) {
+                    return AnalysisDelivery(false, "frame_id_not_increasing", analyzerReady = true)
+                }
+                timebase = metadata.sourceTimebaseId
+                lastSourceMs = metadata.sourceTimestampMs
+                lastFrameId = metadata.frameId
+                evidenceTimes[metadata.frameId] = EvidenceTime(metadata.inputReceivedMonoMs, observation.callbackMonoMs)
+                if (evidenceTimes.size > MAX_EVIDENCE_FRAMES) evidenceTimes.remove(evidenceTimes.keys.first())
+                stateEpoch
+            }
+
+            val signals = try {
+                analyzer.analyze(observation)
+            } catch (_: Exception) {
+                return synchronized(stateLock) {
+                    if (stateEpoch != observedEpoch || !session.accepts(token)) {
+                        AnalysisDelivery(false, "inactive_or_stale_token", analyzerReady = analyzerReadyLocked())
+                    } else {
+                        val lost = session.dispatch(SessionCommand.TRACKING_LOST, token)
+                        stateEpoch++
+                        clearEvidenceLocked()
+                        requestResetLocked()
+                        AnalysisDelivery(false, "analyzer_failed", outputs =
+                            (lost as? SessionResult.Accepted)?.effects.orEmpty().map { PipelineOutput.Effect(it) },
+                            analyzerReady = false)
+                    }
                 }
             }
-            if (rejected.lastOrNull() in setOf("begin_rejected", "complete_rejected")) {
-                // Do not process later signals when analyzer and session state disagree.
-                val lost = session.dispatch(SessionCommand.TRACKING_LOST, metadata.token)
-                outputs.addAll((lost as? SessionResult.Accepted)?.effects.orEmpty().map { PipelineOutput.Effect(it) })
-                resetAnalyzer()
-                return AnalysisDelivery(false, "invalid_analyzer_signal", outputs.toList(), rejected.toList(), !analyzerUnavailable)
+
+            return synchronized(stateLock) {
+                if (stateEpoch != observedEpoch || !session.accepts(token) || !session.snapshot().canAssess) {
+                    return@synchronized AnalysisDelivery(false, "inactive_or_stale_token", analyzerReady = analyzerReadyLocked())
+                }
+                if (signals.size > MAX_SIGNALS_PER_OBSERVATION) {
+                    val lost = session.dispatch(SessionCommand.TRACKING_LOST, token)
+                    stateEpoch++
+                    clearEvidenceLocked()
+                    requestResetLocked()
+                    return@synchronized AnalysisDelivery(false, "too_many_analyzer_signals", outputs =
+                        (lost as? SessionResult.Accepted)?.effects.orEmpty().map { PipelineOutput.Effect(it) },
+                        analyzerReady = false)
+                }
+                val outputs = mutableListOf<PipelineOutput>()
+                val rejected = mutableListOf<String>()
+                for (signal in signals) {
+                    when (signal) {
+                        is AnalysisSignal.BeginRepetition -> {
+                            val result = session.beginRepetition(token, signal.repetitionId)
+                            if (result is SessionResult.Accepted) outputs.addAll(result.effects.map { PipelineOutput.Effect(it) })
+                            else rejected.add("begin_rejected")
+                        }
+                        is AnalysisSignal.CompleteRepetition -> {
+                            val result = session.completeRepetition(token, signal.repetitionId)
+                            if (result is SessionResult.Accepted) outputs.addAll(result.effects.map { PipelineOutput.Effect(it) })
+                            else rejected.add("complete_rejected")
+                        }
+                        is AnalysisSignal.Assessment -> {
+                            val event = signal.event
+                            val evidence = evidenceTimes[event.evidenceFrameId]
+                            if (event.token == token && evidence != null &&
+                                evidence.ingressMs == event.evidenceIngressMonoMs &&
+                                event.decisionMonoMs >= evidence.callbackMs &&
+                                session.snapshot().canAssess && session.accepts(event.token)) {
+                                outputs.add(PipelineOutput.Assessment(event))
+                            } else rejected.add("assessment_rejected")
+                        }
+                    }
+                    if (rejected.lastOrNull() in setOf("begin_rejected", "complete_rejected")) {
+                        val lost = session.dispatch(SessionCommand.TRACKING_LOST, token)
+                        outputs.addAll((lost as? SessionResult.Accepted)?.effects.orEmpty().map { PipelineOutput.Effect(it) })
+                        stateEpoch++
+                        clearEvidenceLocked()
+                        requestResetLocked()
+                        return@synchronized AnalysisDelivery(false, "invalid_analyzer_signal", outputs.toList(), rejected.toList(), false)
+                    }
+                }
+                AnalysisDelivery(true, outputs = outputs.toList(), rejectedSignals = rejected.toList(), analyzerReady = analyzerReadyLocked())
             }
+        } finally {
+            admission.set(false)
         }
-        return AnalysisDelivery(true, outputs = outputs.toList(), rejectedSignals = rejected.toList(), analyzerReady = !analyzerUnavailable)
     }
 
     companion object {
         const val MAX_EVIDENCE_FRAMES = 256
+        const val MAX_SIGNALS_PER_OBSERVATION = 64
     }
 }
