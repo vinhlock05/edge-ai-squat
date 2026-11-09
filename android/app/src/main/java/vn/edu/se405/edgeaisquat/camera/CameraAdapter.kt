@@ -1,6 +1,7 @@
 package vn.edu.se405.edgeaisquat.camera
 
 import android.content.Context
+import android.graphics.Matrix
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -18,6 +19,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import vn.edu.se405.edgeaisquat.domain.contract.SessionToken
 
 /**
  * CameraX callbacks and frame consumer run on one executor. The consumer is synchronous:
@@ -28,6 +30,7 @@ class CameraAdapter(
     private val context: Context,
     private val owner: LifecycleOwner,
     private val view: PreviewView,
+    private val captureToken: () -> SessionToken?,
     private val onFrame: (OrientedFrame) -> Unit,
     private val onError: (String) -> Unit,
 ) : AutoCloseable {
@@ -40,6 +43,7 @@ class CameraAdapter(
     private var provider: ProcessCameraProvider? = null
     private var preview: Preview? = null
     private var analysis: ImageAnalysis? = null
+    private var lastDisplayRotation: Int? = null
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_STOP) lifecycleEpoch.incrementAndGet()
     }
@@ -58,6 +62,11 @@ class CameraAdapter(
 
     private fun updateRotation() {
         val rotation = view.display?.rotation ?: return
+        if (lastDisplayRotation != null && lastDisplayRotation != rotation) {
+            // Reject work captured for the previous display orientation.
+            lifecycleEpoch.incrementAndGet()
+        }
+        lastDisplayRotation = rotation
         preview?.targetRotation = rotation
         analysis?.targetRotation = rotation
     }
@@ -88,6 +97,8 @@ class CameraAdapter(
                     val receivedMs = SystemClock.elapsedRealtime()
                     val epoch = lifecycleEpoch.get()
                     val frame = try {
+                        // Capture identity before copying or submitting this frame.
+                        val token = captureToken()
                         if (isCurrent(epoch)) {
                             val plane = image.planes.single()
                             val rotationDegrees = image.imageInfo.rotationDegrees
@@ -97,7 +108,8 @@ class CameraAdapter(
                             )
                             OrientedFrame(
                                 dimensions.first, dimensions.second, rotationDegrees,
-                                image.imageInfo.timestamp, receivedMs, epoch, pixels,
+                                image.imageInfo.timestamp, receivedMs, epoch, token,
+                                Matrix(image.imageInfo.sensorToBufferTransformMatrix), pixels,
                             )
                         } else null
                     } catch (error: Exception) {
