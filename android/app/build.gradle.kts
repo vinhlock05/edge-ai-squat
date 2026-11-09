@@ -21,6 +21,11 @@ android {
         versionName = "0.1.0"
         buildConfigField(
             "boolean",
+            "COLLECT_POSE_TRACE",
+            providers.gradleProperty("collectPoseTrace").map { it == "true" }.orElse(false).get().toString(),
+        )
+        buildConfigField(
+            "boolean",
             "SHOW_POSE_DIAGNOSTICS",
             providers.gradleProperty("showPoseDiagnostics").map { it == "true" }.orElse(false).get().toString(),
         )

@@ -19,6 +19,8 @@ import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
 import vn.edu.se405.edgeaisquat.domain.contract.SessionToken
 import vn.edu.se405.edgeaisquat.domain.session.SessionController
+import vn.edu.se405.edgeaisquat.telemetry.TraceReason
+import vn.edu.se405.edgeaisquat.telemetry.TraceStage
 
 /**
  * One blocking VIDEO request on a worker; there is no queue of camera frames.
@@ -56,17 +58,35 @@ class PoseEngine(
     private var initializationFailed = false
 
     fun submit(frame: OrientedFrame) {
-        val token = frame.sessionToken ?: return
-        if (!session.accepts(token)) return
+        val token = frame.sessionToken ?: run {
+            frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.STALE)
+            return
+        }
+        if (!session.accepts(token)) {
+            frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.STALE)
+            return
+        }
         synchronized(lock) {
-            if (closed.get() || !busy.compareAndSet(false, true)) return
-            if (!globalInFlight.compareAndSet(false, true)) {
-                busy.set(false)
+            if (closed.get()) {
+                frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.CLOSED)
                 return
             }
+            if (!busy.compareAndSet(false, true)) {
+                frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.BUSY)
+                return
+            }
+            if (!globalInFlight.compareAndSet(false, true)) {
+                busy.set(false)
+                frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.GLOBAL_BUSY)
+                return
+            }
+            frame.trace?.record(TraceStage.POSE_ADMITTED)
             worker.execute { synchronized(nativeLock) {
                 try {
-                    if (closed.get() || !session.accepts(token)) return@execute
+                    if (closed.get() || !session.accepts(token)) {
+                        frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.STALE)
+                        return@execute
+                    }
                     if (generation != token.engineGeneration) {
                         landmarker?.close()
                         landmarker = null
@@ -75,7 +95,10 @@ class PoseEngine(
                         lastTimestampMs = -1L
                         initializationFailed = false
                     }
-                    if (initializationFailed) return@execute
+                    if (initializationFailed) {
+                        frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.ERROR)
+                        return@execute
+                    }
                     val engine = landmarker ?: try {
                         // Each task gets its own buffer. Reusing setModelAssetPath while
                         // another task is live can truncate the shared MediaPipe cache.
@@ -95,12 +118,16 @@ class PoseEngine(
                     } catch (error: Exception) {
                         modelBuffer = null
                         initializationFailed = true
+                        frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.ERROR)
                         if (!closed.get() && session.accepts(token)) {
                             onError("Không khởi tạo được pose Full/CPU: ${error.message ?: error.javaClass.simpleName}", token, frame.lifecycleEpoch)
                         }
                         return@execute
                     }
-                    if (closed.get() || !session.accepts(token)) return@execute
+                    if (closed.get() || !session.accepts(token)) {
+                        frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.STALE)
+                        return@execute
+                    }
                     val sourceMs = frame.sourceTimestampNs / 1_000_000L
                     val timestamp = maxOf(sourceMs, lastTimestampMs + 1)
                     lastTimestampMs = timestamp
@@ -119,7 +146,13 @@ class PoseEngine(
                     try {
                         val image = BitmapImageBuilder(bitmap).build()
                         try {
-                            val result = engine.detectForVideo(image, timestamp)
+                            frame.trace?.record(TraceStage.POSE_START)
+                            val result = try {
+                                engine.detectForVideo(image, timestamp).also { frame.trace?.record(TraceStage.POSE_END) }
+                            } catch (error: Exception) {
+                                frame.trace?.record(TraceStage.POSE_END, TraceReason.ERROR)
+                                throw error
+                            }
                             val landmarks = result.landmarks().firstOrNull().orEmpty().mapIndexed { index, landmark ->
                                 PoseLandmark(index, landmark.x(), landmark.y(), landmark.z(), landmark.visibility().orElse(null), landmark.presence().orElse(null))
                             }
@@ -127,7 +160,10 @@ class PoseEngine(
                                 metadata, SystemClock.elapsedRealtime(), landmarks,
                                 if (landmarks.isEmpty()) PoseStatus.NO_POSE else PoseStatus.SUCCESS,
                             )
-                            if (!closed.get() && session.accepts(token)) onResult(observation, frame)
+                            if (!closed.get() && session.accepts(token)) {
+                                frame.trace?.record(TraceStage.POSE_CALLBACK)
+                                onResult(observation, frame)
+                            } else frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.STALE)
                         } finally {
                             image.close()
                         }

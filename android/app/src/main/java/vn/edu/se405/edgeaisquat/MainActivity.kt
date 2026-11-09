@@ -72,6 +72,11 @@ import vn.edu.se405.edgeaisquat.domain.session.SessionController
 import vn.edu.se405.edgeaisquat.domain.session.SessionState
 import vn.edu.se405.edgeaisquat.pose.PoseEngine
 import vn.edu.se405.edgeaisquat.pose.PoseUiDelivery
+import vn.edu.se405.edgeaisquat.pose.UiDiscard
+import vn.edu.se405.edgeaisquat.telemetry.AndroidTraceRun
+import vn.edu.se405.edgeaisquat.telemetry.DisabledTraceSink
+import vn.edu.se405.edgeaisquat.telemetry.TraceReason
+import vn.edu.se405.edgeaisquat.telemetry.TraceStage
 import vn.edu.se405.edgeaisquat.pose.mapPosePoint
 import vn.edu.se405.edgeaisquat.pose.orientedToBufferPoint
 import java.util.UUID
@@ -102,6 +107,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CameraScreen(activity: ComponentActivity) {
     val context = LocalContext.current
+    val traceRun = remember(activity) {
+        if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE) AndroidTraceRun(context) else null
+    }
+    DisposableEffect(traceRun) { onDispose { traceRun?.close() } }
+    var traceActive by remember(traceRun) { mutableStateOf(traceRun != null) }
     fun hasPermission() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     var granted by remember { mutableStateOf(hasPermission()) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
@@ -188,7 +198,16 @@ private fun CameraScreen(activity: ComponentActivity) {
             val poseDelivery = PoseUiDelivery({ activity.runOnUiThread(it) }, validPoseUpdate)
             val poseErrorDelivery = PoseUiDelivery({ activity.runOnUiThread(it) }, validPoseUpdate)
             val poseEngine = PoseEngine(context.applicationContext, session, onResult = { observation, frame ->
-                poseDelivery.submit(observation.metadata.token, frame.lifecycleEpoch) {
+                poseDelivery.submit(observation.metadata.token, frame.lifecycleEpoch, onDiscard = { why ->
+                    val reason = when (why) {
+                        UiDiscard.CLOSED -> TraceReason.CLOSED
+                        UiDiscard.PENDING -> TraceReason.PENDING
+                        UiDiscard.STALE -> TraceReason.STALE
+                        UiDiscard.ERROR -> TraceReason.ERROR
+                    }
+                    frame.trace?.record(TraceStage.UI_DROPPED, reason)
+                }) {
+                    frame.trace?.record(TraceStage.UI_QUEUED)
                     val generation = skeletonGeneration.get()
                     val now = SystemClock.elapsedRealtime()
                     val sample = if (skeletonEnabled.get() && now - lastSkeletonUpdate.get() >= 1000) {
@@ -216,6 +235,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                         if (sample != null && skeletonEnabled.get() && skeletonGeneration.get() == generation) {
                             skeletonSample = sample
                         }
+                        frame.trace?.record(TraceStage.UI_APPLIED)
                     }
                     update
                 }
@@ -269,7 +289,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                         throw error
                     }
                 }
-            }, onError = { error = it })
+            }, onError = { error = it }, traceSink = { traceRun?.currentSink() ?: DisabledTraceSink })
             error = null
             adapter.start()
             onDispose {
@@ -361,6 +381,11 @@ private fun CameraScreen(activity: ComponentActivity) {
                     Text(if (overlayEnabled) "Ẩn khung xương" else "Hiện khung xương")
                 }
                 Text("Chưa đánh giá động tác squat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive) {
+                    TextButton(onClick = { traceRun?.close(); traceActive = false }) {
+                        Text("Dừng ghi kiểm thử")
+                    }
+                }
                 if (BuildConfig.DEBUG && BuildConfig.SHOW_POSE_DIAGNOSTICS) {
                     TextButton(onClick = {
                         showTools = !showTools

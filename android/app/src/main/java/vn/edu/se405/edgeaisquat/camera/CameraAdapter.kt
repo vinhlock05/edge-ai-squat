@@ -20,6 +20,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import vn.edu.se405.edgeaisquat.domain.contract.SessionToken
+import vn.edu.se405.edgeaisquat.telemetry.DisabledTraceSink
+import vn.edu.se405.edgeaisquat.telemetry.FrameTrace
+import vn.edu.se405.edgeaisquat.telemetry.TraceReason
+import vn.edu.se405.edgeaisquat.telemetry.TraceSink
+import vn.edu.se405.edgeaisquat.telemetry.TraceStage
 
 /**
  * CameraX callbacks and frame consumer run on one executor. The consumer is synchronous:
@@ -33,7 +38,11 @@ class CameraAdapter(
     private val captureToken: () -> SessionToken?,
     private val onFrame: (OrientedFrame) -> Unit,
     private val onError: (String) -> Unit,
+    private val traceSink: () -> TraceSink = { DisabledTraceSink },
 ) : AutoCloseable {
+    companion object { private val instanceSequence = AtomicLong(0) }
+    private val traceInstanceId = instanceSequence.getAndIncrement()
+    private val traceFrameSequence = AtomicLong(0)
     private val closed = AtomicBoolean(false)
     private val errorPending = AtomicBoolean(false)
     private val lifecycleEpoch = AtomicLong(0)
@@ -94,9 +103,20 @@ class CameraAdapter(
                     .build()
                 cameraPreview.setSurfaceProvider(view.surfaceProvider)
                 cameraAnalysis.setAnalyzer(executor) { image ->
-                    val receivedMs = SystemClock.elapsedRealtime()
+                    val receivedNs = SystemClock.elapsedRealtimeNanos()
+                    val receivedMs = receivedNs / 1_000_000L
                     val epoch = lifecycleEpoch.get()
+                    var trace: FrameTrace? = null
                     val frame = try {
+                        val sink = traceSink()
+                        val rotation = image.imageInfo.rotationDegrees
+                        val sourceNs = image.imageInfo.timestamp
+                        if (sink !== DisabledTraceSink && sourceNs >= 0 && rotation in setOf(0, 90, 180, 270)) {
+                            val width = if (rotation == 90 || rotation == 270) image.height else image.width
+                            val height = if (rotation == 90 || rotation == 270) image.width else image.height
+                            trace = FrameTrace(sink, traceInstanceId, traceFrameSequence.getAndIncrement(), epoch, sourceNs, width, height, rotation)
+                            trace.record(TraceStage.CAMERA_INGRESS, appNs = receivedNs)
+                        }
                         // Capture identity before copying or submitting this frame.
                         val token = captureToken()
                         if (isCurrent(epoch)) {
@@ -109,10 +129,14 @@ class CameraAdapter(
                             OrientedFrame(
                                 dimensions.first, dimensions.second, rotationDegrees,
                                 image.imageInfo.timestamp, receivedMs, epoch, token,
-                                Matrix(image.imageInfo.sensorToBufferTransformMatrix), pixels,
+                                Matrix(image.imageInfo.sensorToBufferTransformMatrix), pixels, trace,
                             )
-                        } else null
+                        } else {
+                            trace?.record(TraceStage.CAMERA_DROPPED, TraceReason.STALE)
+                            null
+                        }
                     } catch (error: Exception) {
+                        trace?.record(TraceStage.CAMERA_DROPPED, TraceReason.ERROR)
                         reportError("Không xử lý được frame camera: ${error.message ?: error.javaClass.simpleName}", epoch)
                         null
                     } finally {
@@ -123,6 +147,8 @@ class CameraAdapter(
                         try { onFrame(frame) } catch (error: Exception) {
                             reportError("Không nhận được frame camera: ${error.message ?: error.javaClass.simpleName}", frame.lifecycleEpoch)
                         }
+                    } else if (frame != null) {
+                        frame.trace?.record(TraceStage.CAMERA_DROPPED, TraceReason.STALE)
                     }
                 }
                 provider = cameraProvider
