@@ -49,3 +49,18 @@ Trong smoke 30 frame ngày 13/11/2026, MediaPipe ghi cảnh báo feedback tensor
 Ngày 13/11/2026, lượt cục bộ `data/processed/b01_smoke_full_001_20261113_01/` decode tới EOF của clip `subject_001_squat_good_side`, ghi 479 frame: 294 `SUCCESS`, 185 `NO_POSE`, 0 lỗi inference. Model Full hash khớp; Python MediaPipe 1.0.0, PyAV 19.0.2, NumPy 2.5.4, CPU và xoay 0°. Ba confidence là mặc định SDK 0,5, chưa khóa hoặc tune. PTS được ghi theo timebase nguồn `1/15360` và tăng trong lượt này. Chỉ mới đối chiếu ảnh decode tại frame 30 và 240 về hướng đứng; chưa xem toàn clip để xác nhận góc, mức che khuất hoặc danh tính chủ thể. Log nằm trong thư mục Git bỏ qua, không commit video hay output khớp.
 
 Ở **một trường hợp đơn lẻ**, ảnh decode frame ID 240 (`PTS=245760`, khoảng 16 giây tương đối từ frame đầu) được quan sát có người đang squat, nhưng output VIDEO mode tại frame đó là `NO_POSE`. Chưa xác định nguyên nhân; không suy ra sai số, accuracy hay tỷ lệ bỏ sót trên tập dữ liệu từ quan sát này. Ở các frame `SUCCESS`, danh tính người được model chọn vẫn chưa xác minh. Ảnh trích tạm phục vụ kiểm tra đã được xóa. Trong các lượt thử, MediaPipe cũng phát cảnh báo feedback tensors và `NORM_RECT without IMAGE_DIMENSIONS`; tác động chưa được đánh giá. Bước tiếp theo là xem liên tục, kiểm bên/che khuất/người nền và gán nhãn độc lập trước khi so chất lượng pose hay đánh giá C1/C2.
+
+## Sáu lượt replay pilot Full/CPU
+
+Ngày 13/11/2026, đã replay mỗi clip pilot một lần tới EOF bằng cùng script SHA-256 `d8a2475054b59cd20f8fd2bb508c58d6f2f30f63d1f0e03ff58937e4ac264bfa`, model Full có hash nêu trên và môi trường Windows/Python trong manifest. Các ảnh frame 240 đã được xem để kiểm tra hướng dựng đứng; riêng clip đầu còn xem frame 30. Đây là kiểm tra vài frame, không xác nhận hướng quay, danh tính người hay che khuất xuyên suốt. Ảnh tạm đã xóa. `SUCCESS` và `NO_POSE` dưới đây là trạng thái trả về của SDK, **không phải accuracy hay coverage có nhãn**.
+
+| Clip ID | Thư mục cục bộ dưới `data/processed/` | Frame | SUCCESS | NO_POSE | ERROR |
+|---|---|---:|---:|---:|---:|
+| `subject_001_squat_good_side` | `b01_smoke_full_001_20261113_01` | 479 | 294 | 185 | 0 |
+| `subject_001_squat_bad_side` | `b01_pilot_full_001_bad_20261113_01` | 485 | 374 | 111 | 0 |
+| `subject_002_squat_good_side` | `b01_pilot_full_002_good_20261113_01` | 467 | 460 | 7 | 0 |
+| `subject_002_squat_bad_side` | `b01_pilot_full_002_bad_20261113_01` | 479 | 386 | 93 | 0 |
+| `subject_003_squat_good_side` | `b01_pilot_full_003_good_20261113_01` | 458 | 425 | 33 | 0 |
+| `subject_003_squat_bad_side` | `b01_pilot_full_003_bad_20261113_01` | 470 | 425 | 45 | 0 |
+
+Đã kiểm status `COMPLETE`, số dòng, thứ tự `frame_id`/PTS/task timestamp, cấu trúc landmark và hash video trước/sau cho từng lượt; file dẫn xuất bị Git bỏ qua. Cảnh báo MediaPipe nêu trên được quan sát trên console khi chạy, nhưng console log chưa được lưu thành file. Các lượt đầu và sau có Git revision khác nhau vì script được commit giữa hai lần; hash script giống nhau, working tree được manifest ghi `dirty`. Chưa so Lite, chưa gán nhãn độc lập và chưa xác minh model theo đúng người tập ở mọi frame. Không dùng các số này để chọn ngưỡng hoặc kết luận tốt/xấu.
