@@ -1,0 +1,4 @@
+# Direct dependencies for the local pilot viewer, tested on Windows CPython 3.13.
+# This is not a hash-locked, cross-platform research environment.
+av==19.0.2
+Pillow==13.0.0
