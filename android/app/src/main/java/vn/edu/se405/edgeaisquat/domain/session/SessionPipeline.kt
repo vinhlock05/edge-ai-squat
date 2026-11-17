@@ -13,10 +13,17 @@ interface MotionAnalyzer {
     fun reset()
 }
 
+/** Diagnostic causes only; none proves that the person physically left the frame. */
+enum class AnalyzerLossReason {
+    NO_POSE, POSE_ERROR, INVALID_FEATURE, TEMPORAL_REJECTED, TIME_GAP, TIMEBASE_CHANGED, TIMESTAMP_INVALID, DIRECTION_REVERSED, OTHER,
+}
+
 sealed interface AnalysisSignal {
     data class BeginRepetition(val repetitionId: String) : AnalysisSignal
     data class CompleteRepetition(val repetitionId: String) : AnalysisSignal
     data class Assessment(val event: AssessmentEvent) : AnalysisSignal
+    /** Must be the sole signal for this observation. Token comes from the admitted input. */
+    data class TrackingLost(val reason: AnalyzerLossReason) : AnalysisSignal
 }
 
 /** The order is the analyzer's signal order, including effects produced by signals. */
@@ -31,6 +38,7 @@ data class AnalysisDelivery(
     val outputs: List<PipelineOutput> = emptyList(),
     val rejectedSignals: List<String> = emptyList(),
     val analyzerReady: Boolean,
+    val trackingLossReason: AnalyzerLossReason? = null,
 ) {
     /** Filtered views are for inspection; use outputs when consuming in order. */
     val effects: List<SessionEffect> get() = outputs.filterIsInstance<PipelineOutput.Effect>().map { it.effect }
@@ -79,6 +87,24 @@ class SessionPipeline(
         resetVersion++
         resetPending = true
         resetFailed = false
+    }
+
+    /** Called only while holding stateLock for an admitted, current ACTIVE token. */
+    private fun closeForLossLocked(
+        token: SessionToken,
+        reason: String,
+        diagnostic: AnalyzerLossReason?,
+        rejected: List<String> = emptyList(),
+    ): AnalysisDelivery {
+        val lost = session.dispatch(SessionCommand.TRACKING_LOST, token)
+        if (lost !is SessionResult.Accepted) {
+            return AnalysisDelivery(false, "tracking_loss_rejected", analyzerReady = analyzerReadyLocked())
+        }
+        stateEpoch++
+        clearEvidenceLocked()
+        requestResetLocked()
+        return AnalysisDelivery(false, reason, lost.effects.map { PipelineOutput.Effect(it) },
+            rejected, analyzerReady = false, trackingLossReason = diagnostic)
     }
 
     fun snapshot(): SessionSnapshot = synchronized(stateLock) { session.snapshot() }
@@ -151,14 +177,22 @@ class SessionPipeline(
                     return AnalysisDelivery(false, "inactive_or_stale_token", analyzerReady = analyzerReadyLocked())
                 }
                 if (!analyzerReadyLocked()) return AnalysisDelivery(false, "analyzer_unavailable", analyzerReady = false)
-                if (timebase != null && timebase != metadata.sourceTimebaseId) {
-                    return AnalysisDelivery(false, "source_timebase_changed", analyzerReady = true)
+                val sameTimebase = timebase == null || timebase == metadata.sourceTimebaseId
+                // Known stale frame IDs do not disrupt a newer active segment.
+                if (lastFrameId != null && metadata.frameId <= requireNotNull(lastFrameId)) {
+                    if (sameTimebase && lastSourceMs != null && metadata.sourceTimestampMs <= requireNotNull(lastSourceMs)) {
+                        return AnalysisDelivery(false, "source_timestamp_not_increasing", analyzerReady = true)
+                    }
+                    return AnalysisDelivery(false, "frame_id_not_increasing", analyzerReady = true)
+                }
+                // Timestamps from different timebases are not comparable. A new
+                // frame with a changed base or non-increasing time is not safe to
+                // silently skip across an open repetition.
+                if (!sameTimebase) {
+                    return closeForLossLocked(token, "source_timebase_changed", AnalyzerLossReason.TIMEBASE_CHANGED)
                 }
                 if (lastSourceMs != null && metadata.sourceTimestampMs <= requireNotNull(lastSourceMs)) {
-                    return AnalysisDelivery(false, "source_timestamp_not_increasing", analyzerReady = true)
-                }
-                if (lastFrameId != null && metadata.frameId <= requireNotNull(lastFrameId)) {
-                    return AnalysisDelivery(false, "frame_id_not_increasing", analyzerReady = true)
+                    return closeForLossLocked(token, "source_timestamp_not_increasing", AnalyzerLossReason.TIMESTAMP_INVALID)
                 }
                 timebase = metadata.sourceTimebaseId
                 lastSourceMs = metadata.sourceTimestampMs
@@ -169,7 +203,15 @@ class SessionPipeline(
             }
 
             val signals = try {
-                analyzer.analyze(observation)
+                // Snapshot once so a mutable analyzer list cannot change between batch
+                // validation and applying its events. Stop at MAX + 1 so an oversized
+                // analyzer result cannot cause an unbounded defensive copy.
+                val copied = ArrayList<AnalysisSignal>(MAX_SIGNALS_PER_OBSERVATION + 1)
+                for (signal in analyzer.analyze(observation)) {
+                    copied.add(signal)
+                    if (copied.size > MAX_SIGNALS_PER_OBSERVATION) break
+                }
+                copied
             } catch (_: Exception) {
                 return synchronized(stateLock) {
                     if (stateEpoch != observedEpoch || !session.accepts(token)) {
@@ -199,6 +241,18 @@ class SessionPipeline(
                         (lost as? SessionResult.Accepted)?.effects.orEmpty().map { PipelineOutput.Effect(it) },
                         analyzerReady = false)
                 }
+                val loss = signals.filterIsInstance<AnalysisSignal.TrackingLost>()
+                if (loss.isNotEmpty()) {
+                    // Reject an internally contradictory batch BEFORE applying any
+                    // completion/assessment; never count a rep from a rejected frame.
+                    val mixed = signals.size != 1
+                    return@synchronized closeForLossLocked(
+                        token = token,
+                        reason = if (mixed) "invalid_analyzer_signal" else "analyzer_tracking_lost",
+                        diagnostic = if (mixed) null else loss.single().reason,
+                        rejected = if (mixed) listOf("tracking_loss_mixed_with_other_signals") else emptyList(),
+                    )
+                }
                 val outputs = mutableListOf<PipelineOutput>()
                 val rejected = mutableListOf<String>()
                 for (signal in signals) {
@@ -223,6 +277,8 @@ class SessionPipeline(
                                 outputs.add(PipelineOutput.Assessment(event))
                             } else rejected.add("assessment_rejected")
                         }
+                        // The loss batch was handled atomically before applying signals.
+                        is AnalysisSignal.TrackingLost -> error("Tracking loss batch was not handled")
                     }
                     if (rejected.lastOrNull() in setOf("begin_rejected", "complete_rejected")) {
                         val lost = session.dispatch(SessionCommand.TRACKING_LOST, token)
