@@ -13,6 +13,8 @@ import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureQualityConfig
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureReason
 import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
+import vn.edu.se405.edgeaisquat.domain.proposed.TemporalGuardReason
+import vn.edu.se405.edgeaisquat.domain.proposed.TemporalQualityConfig
 
 class ReplayBridgeTest {
     private fun bridge(reference: Double? = 400.0) = ReplayBridge(
@@ -93,5 +95,87 @@ class ReplayBridgeTest {
         assertEquals(1, bridge.finish().filterIsInstance<BaselineEvent.RepetitionInterrupted>().size)
         assertTrue(bridge.finish().isEmpty())
         try { bridge.observe(frame(2)); fail("observation after EOF accepted") } catch (_: IllegalStateException) { }
+    }
+
+    @Test fun optionalGuardRejectsSpikeWithoutChangingBaselineOrRawB02() {
+        val baseline = bridge()
+        val guarded = ReplayBridge(
+            BaselineConfig("synthetic-test", 1.0, 160.0, 150.0, 5.0, 8.0, 200),
+            FeatureQualityConfig(0.5f, null, 1.0), ObservedSide.LEFT, "test-source", 400.0,
+            TemporalQualityConfig(20.0, 200.0, null, 200),
+        )
+        val standing = frame(0, 170.0)
+        val spike = frame(1, 130.0)
+        val recovery = frame(2, 170.0)
+        assertEquals(MotionPhase.STANDING, baseline.observe(standing).baseline.phase)
+        val rawSpiked = baseline.observe(spike)
+        assertTrue(rawSpiked.baseline.events.any { it is BaselineEvent.RepetitionStarted })
+        assertTrue(baseline.observe(recovery).baseline.events.any { it is BaselineEvent.RepetitionCompleted })
+
+        val first = guarded.observe(standing)
+        assertEquals(TemporalGuardReason.ACCEPTED, first.temporal?.reason)
+        assertEquals(true, first.temporal?.noPriorComparison)
+        val rejected = guarded.observe(spike)
+        assertEquals(rawSpiked.features.kneeAngleDeg, rejected.features.kneeAngleDeg)
+        assertEquals(FeatureReason.NONE, rejected.features.reason)
+        assertEquals(TemporalGuardReason.ANGLE_RATE_EXCEEDED, rejected.temporal?.reason)
+        assertFalse(rejected.baseline.accepted)
+        assertTrue(rejected.baseline.events.none { it is BaselineEvent.RepetitionCompleted })
+        val resumed = guarded.observe(recovery)
+        assertEquals(1L, resumed.features.metadata.token.engineGeneration)
+        assertEquals(true, resumed.temporal?.noPriorComparison)
+        assertTrue(resumed.baseline.events.none { it is BaselineEvent.RepetitionCompleted })
+    }
+
+    @Test fun guardAllowsSmoothSyntheticRepAndInterruptsOnlyOnceOnLostPose() {
+        val guarded = ReplayBridge(
+            BaselineConfig("synthetic-test", 1.0, 160.0, 150.0, 5.0, 8.0, 200),
+            FeatureQualityConfig(0.5f, null, 1.0), ObservedSide.LEFT, "test-source", 400.0,
+            TemporalQualityConfig(1.0, 1000.0, null, 200),
+        )
+        val smooth = listOf(170.0, 160.0, 145.0, 130.0, 140.0, 155.0, 170.0)
+        val events = smooth.flatMapIndexed { index, angle -> guarded.observe(frame(index.toLong(), angle)).baseline.events }
+        assertEquals(1, events.filterIsInstance<BaselineEvent.RepetitionCompleted>().size)
+        guarded.observe(frame(7, 140.0))
+        val missing = guarded.observe(frame(8, null))
+        assertEquals(TemporalGuardReason.INVALID_FEATURE, missing.temporal?.reason)
+        assertEquals(1, missing.baseline.events.filterIsInstance<BaselineEvent.RepetitionInterrupted>().size)
+        val missingAgain = guarded.observe(frame(9, null))
+        assertTrue(missingAgain.baseline.events.isEmpty())
+        val recovered = guarded.observe(frame(10, 170.0))
+        assertEquals(2L, recovered.features.metadata.token.engineGeneration)
+        assertTrue(recovered.baseline.events.none { it is BaselineEvent.RepetitionCompleted })
+    }
+
+    @Test fun baselineReversalClosesGuardBeforeNextGeneration() {
+        val guarded = ReplayBridge(
+            BaselineConfig("synthetic-test", 1.0, 160.0, 150.0, 5.0, 8.0, 200),
+            FeatureQualityConfig(0.5f, null, 1.0), ObservedSide.LEFT, "test-source", 400.0,
+            TemporalQualityConfig(1.0, null, null, 200),
+        )
+        guarded.observe(frame(0, 170.0))
+        guarded.observe(frame(1, 130.0))
+        guarded.observe(frame(2, 140.0))
+        val reversed = guarded.observe(frame(3, 130.0))
+        assertEquals(TemporalGuardReason.ACCEPTED, reversed.temporal?.reason)
+        assertEquals(InterruptionReason.DIRECTION_REVERSED, reversed.baseline.reason)
+        assertEquals(1, reversed.baseline.events.filterIsInstance<BaselineEvent.RepetitionInterrupted>().size)
+        val resumed = guarded.observe(frame(4, 170.0))
+        assertEquals(1L, resumed.features.metadata.token.engineGeneration)
+        assertEquals(TemporalGuardReason.ACCEPTED, resumed.temporal?.reason)
+        assertEquals(MotionPhase.STANDING, resumed.baseline.phase)
+    }
+
+    @Test fun guardRecoversAfterInitiallyMissingPose() {
+        val guarded = ReplayBridge(
+            BaselineConfig("synthetic-test", 1.0, 160.0, 150.0, 5.0, 8.0, 200),
+            FeatureQualityConfig(0.5f, null, 1.0), ObservedSide.LEFT, "test-source", 400.0,
+            TemporalQualityConfig(10.0, 1000.0, null, 200),
+        )
+        assertEquals(TemporalGuardReason.INVALID_FEATURE, guarded.observe(frame(0, null)).temporal?.reason)
+        val resumed = guarded.observe(frame(1, 170.0))
+        assertEquals(1L, resumed.features.metadata.token.engineGeneration)
+        assertEquals(TemporalGuardReason.ACCEPTED, resumed.temporal?.reason)
+        assertEquals(MotionPhase.STANDING, resumed.baseline.phase)
     }
 }

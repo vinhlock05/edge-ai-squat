@@ -5,7 +5,9 @@ import vn.edu.se405.edgeaisquat.domain.baseline.BaselineConfig
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineEngine
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineEvent
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineResult
+import vn.edu.se405.edgeaisquat.domain.baseline.InterruptionReason
 import vn.edu.se405.edgeaisquat.domain.contract.FrameMetadata
+import vn.edu.se405.edgeaisquat.domain.contract.MotionPhase
 import vn.edu.se405.edgeaisquat.domain.contract.PoseLandmark
 import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
@@ -15,6 +17,10 @@ import vn.edu.se405.edgeaisquat.domain.feature.FeatureExtractor
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureQualityConfig
 import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
 import vn.edu.se405.edgeaisquat.domain.feature.StandingReference
+import vn.edu.se405.edgeaisquat.domain.proposed.P1TemporalGuard
+import vn.edu.se405.edgeaisquat.domain.proposed.TemporalGuardReason
+import vn.edu.se405.edgeaisquat.domain.proposed.TemporalGuardResult
+import vn.edu.se405.edgeaisquat.domain.proposed.TemporalQualityConfig
 
 /** One B01 frame. Host times belong to the replay process, never to Android or the video. */
 data class ReplayFrame(
@@ -34,7 +40,12 @@ data class ReplayFrame(
     val callbackHostMonoMs: Long,
 )
 
-data class ReplayBridgeResult(val features: ExtractedFeatures, val baseline: BaselineResult)
+/** Preserve raw B02 output separately from the optional temporal decision. */
+data class ReplayBridgeResult(
+    val features: ExtractedFeatures,
+    val baseline: BaselineResult,
+    val temporal: TemporalGuardResult? = null,
+)
 
 /**
  * Sequential B01 -> B02 -> B03 adapter. The caller must verify manifest/hash/split and
@@ -51,9 +62,11 @@ class ReplayBridge(
     private val side: ObservedSide,
     private val sourceTimebaseId: String,
     private val referenceLengthPxUnverified: Double? = null,
+    temporalConfig: TemporalQualityConfig? = null,
 ) {
     private val extractor = FeatureExtractor(quality)
     private val baseline = BaselineEngine(config)
+    private val temporalGuard = temporalConfig?.let(::P1TemporalGuard)
     private val sessionId = "offline-replay"
     private var generation = 0L
     private var firstPts: Long? = null
@@ -78,6 +91,7 @@ class ReplayBridge(
             observeValidated(frame)
         } catch (error: IllegalArgumentException) {
             // A caller must not accidentally skip a corrupt record and stitch a rep.
+            temporalGuard?.interrupt()
             baseline.interrupt()
             finished = true
             throw error
@@ -112,11 +126,31 @@ class ReplayBridge(
             StandingReference(token, side, frame.widthPx, frame.heightPx, frame.rotationDegrees, it)
         }
         val features = extractor.extract(observation, side, reference)
-        val result = baseline.observe(features)
+        val temporal = temporalGuard?.observe(features)
+        val result = when {
+            temporal == null -> baseline.observe(features)
+            temporal.accepted -> baseline.observe(requireNotNull(temporal.filteredFeatures))
+            temporal.reason == TemporalGuardReason.INVALID_FEATURE -> baseline.observe(features)
+            temporal.closedToken != null -> {
+                val interruption = when (temporal.reason) {
+                    TemporalGuardReason.GAP -> InterruptionReason.GAP
+                    TemporalGuardReason.TIMEBASE_CHANGED -> InterruptionReason.TIMEBASE_CHANGED
+                    TemporalGuardReason.GEOMETRY_CHANGED -> InterruptionReason.GEOMETRY_CHANGED
+                    TemporalGuardReason.TIMESTAMP_INVALID -> InterruptionReason.TIMESTAMP_INVALID
+                    TemporalGuardReason.TOKEN_CHANGED -> InterruptionReason.TOKEN_CHANGED
+                    else -> InterruptionReason.CALLER
+                }
+                BaselineResult(false, MotionPhase.UNKNOWN, null, baseline.interrupt(interruption), interruption)
+            }
+            else -> throw IllegalArgumentException("Unexpected non-closing temporal rejection: ${temporal.reason}")
+        }
 
         // A failed record interrupts an open repetition and closes its generation.
         // A fresh generation is used from the next frame, never across the break.
         if (!result.accepted) {
+            // Baseline can independently reject a gap, direction reversal or context.
+            // Never keep temporal history for a generation the baseline has closed.
+            temporalGuard?.interrupt()
             check(generation < Long.MAX_VALUE) { "replay generation exhausted" }
             generation += 1
         }
@@ -127,13 +161,14 @@ class ReplayBridge(
         lastTaskMs = frame.taskTimestampMs
         timeBase = base
         geometry = currentGeometry
-        return ReplayBridgeResult(features, result)
+        return ReplayBridgeResult(features, result, temporal)
     }
 
     /** End of input is not a completed repetition; close any open one exactly once. */
     fun finish(): List<BaselineEvent> {
         if (finished) return emptyList()
         finished = true
+        temporalGuard?.interrupt()
         return baseline.interrupt()
     }
 }
