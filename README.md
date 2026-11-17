@@ -22,6 +22,7 @@ Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ cam
 14. [Giao diện phiên tập C02](docs/20_C02_SESSION_UI.md): khung giao diện, fixture mô phỏng và các phần chưa nối vào app thật.
 15. [Công cụ gán nhãn pilot C05](docs/18_C05_GAN_NHAN_PILOT.md): xem video gốc và ghi bản nháp riêng.
 16. [Cầu nối replay B03](docs/18_B03_REPLAY_BRIDGE.md) và [thành phần thời gian B04](docs/19_B04_TEMPORAL_PRIMITIVE.md): cách chạy chẩn đoán và giới hạn.
+17. [Kiểm kê ứng viên development B01](docs/21_B01_DEVELOPMENT_INVENTORY.md): truy vết file đề xuất và kiểm tra trùng byte trước khi chốt split.
 
 Bản Word để nhóm đọc và trao đổi nằm trong `docs/word/`: [đề cương](docs/word/DE_CUONG_DU_AN_EDGE_AI_SQUAT.docx) và [phân công](docs/word/KE_HOACH_VA_PHAN_CONG_NHOM_3_NGUOI.docx). Nguồn Markdown trong `docs/` phục vụ chỉnh sửa và quản lý phiên bản. Khi đổi nội dung đề cương hoặc phân công, cập nhật nguồn trước và xuất lại Word để hai bản thống nhất. ERD và backlog task là tài liệu bổ sung ngày 28/10/2026.
 
