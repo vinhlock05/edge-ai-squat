@@ -104,7 +104,7 @@ class SessionPipelineTest {
     }
 
     @Test
-    fun rejectsOutOfOrderDuplicateAndDifferentSourceTimebaseBeforeAnalyzer() {
+    fun rejectsOldOrDuplicateFramesBeforeAnalyzerWithoutLosingActiveSegment() {
         val fake = FakeAnalyzer()
         val pipeline = pipeline(fake)
         active(pipeline)
@@ -112,9 +112,10 @@ class SessionPipelineTest {
         assertTrue(pipeline.observe(observation(token, 10)).accepted)
         assertEquals("source_timestamp_not_increasing", pipeline.observe(observation(token, 10)).reason)
         assertEquals("source_timestamp_not_increasing", pipeline.observe(observation(token, 9)).reason)
-        assertEquals("source_timebase_changed", pipeline.observe(observation(token, 11, base = "other")).reason)
         assertEquals("frame_id_not_increasing", pipeline.observe(observation(token, 11, frame = 10)).reason)
+        assertEquals("frame_id_not_increasing", pipeline.observe(observation(token, 11, frame = 10, base = "other")).reason)
         assertEquals(1, fake.calls)
+        assertEquals(SessionState.ACTIVE, pipeline.snapshot().state)
         assertTrue(pipeline.observe(observation(token, 11)).accepted)
     }
 
