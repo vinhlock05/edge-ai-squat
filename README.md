@@ -2,7 +2,7 @@
 
 Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ camera nhìn nghiêng, suy luận tại điện thoại và phản hồi bằng hình ảnh, âm thanh. Dự án dùng chung hướng nghiên cứu với seminar SE400 về Edge Computing with AI và phát triển phần ứng dụng cho SE405.
 
-**Ngày khởi tạo tài liệu: 21/10/2026.** Repo chứa đề cương, đặc tả, kế hoạch, biểu mẫu và app Android khung A01. Chưa có chức năng luyện tập, mô hình tự huấn luyện hoặc kết quả benchmark trong repo.
+**Ngày khởi tạo tài liệu: 21/10/2026.** Repo hiện có app Android xem camera/pose, lõi điều phối phiên, replay B0 và thành phần xử lý thời gian thử nghiệm. Chưa có luồng squat tích hợp hoàn chỉnh, mô hình tự huấn luyện hay kết quả benchmark chính thức.
 
 ## Bắt đầu đọc
 
@@ -19,6 +19,9 @@ Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ cam
 11. [Task code cho nhóm](docs/11_TASK_CODE_CHO_NHOM.md): công việc A01–A06, B01–B06, C01–C06, phụ thuộc và nghiệm thu.
 12. [Hồ sơ dữ liệu pilot](docs/12_HO_SO_DU_LIEU_PILOT.md): nguồn, quyền sử dụng, sáu video ứng viên và split theo người đang đề xuất.
 13. [Contract và bộ điều khiển phiên A02](docs/13_HOP_DONG_A02.md): trạng thái, token và trách nhiệm của các module khi tích hợp.
+14. [Giao diện phiên tập C02](docs/20_C02_SESSION_UI.md): khung giao diện, fixture mô phỏng và các phần chưa nối vào app thật.
+15. [Công cụ gán nhãn pilot C05](docs/18_C05_GAN_NHAN_PILOT.md): xem video gốc và ghi bản nháp riêng.
+16. [Cầu nối replay B03](docs/18_B03_REPLAY_BRIDGE.md) và [thành phần thời gian B04](docs/19_B04_TEMPORAL_PRIMITIVE.md): cách chạy chẩn đoán và giới hạn.
 
 Bản Word để nhóm đọc và trao đổi nằm trong `docs/word/`: [đề cương](docs/word/DE_CUONG_DU_AN_EDGE_AI_SQUAT.docx) và [phân công](docs/word/KE_HOACH_VA_PHAN_CONG_NHOM_3_NGUOI.docx). Nguồn Markdown trong `docs/` phục vụ chỉnh sửa và quản lý phiên bản. Khi đổi nội dung đề cương hoặc phân công, cập nhật nguồn trước và xuất lại Word để hai bản thống nhất. ERD và backlog task là tài liệu bổ sung ngày 28/10/2026.
 
@@ -56,7 +59,7 @@ edge-ai-squat/
   .work/                 Bản render và kiểm tra nội bộ
 ```
 
-`android/` chứa project Gradle và hướng dẫn build; `research/` chưa có pipeline Python thực thi. README tại từng thư mục nêu đầu vào và đầu ra cần tạo. Không chuyển mã AR cũ vào đây.
+`android/` chứa project Gradle và hướng dẫn build; `research/pose/` có công cụ replay pilot, còn phương pháp và luồng tập vẫn đang phát triển. README tại từng thư mục nêu đầu vào và đầu ra cần tạo. Không chuyển mã AR cũ vào đây.
 
 ## Làm việc trên GitHub
 
