@@ -89,6 +89,7 @@ data class BaselineResult(
 class BaselineEngine(
     private val config: BaselineConfig,
 ) {
+    val currentPhase: MotionPhase get() = phase
     private data class Context(
         val token: SessionToken,
         val timebase: String,
