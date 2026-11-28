@@ -33,6 +33,8 @@ class BaselineMotionAnalyzer(
     private var boundReference: StandingReference? = null
     private var closed = false
 
+    fun currentPhase(): vn.edu.se405.edgeaisquat.domain.contract.MotionPhase = engine.currentPhase
+
     override fun reset() {
         engine = BaselineEngine(config)
         boundReference = null
