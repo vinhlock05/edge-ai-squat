@@ -3,13 +3,21 @@ package vn.edu.se405.edgeaisquat.domain.feature
 import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
 
-/** Collects a bounded set of valid standing measurements; caller confirms the person is standing. */
+/**
+ * Collects a bounded set of valid standing measurements. A frame only counts when the
+ * raw knee angle is at least [minStandingKneeDeg]; otherwise a crouched pose could set a
+ * too-short L_ref. The threshold is configuration, not a validated project value.
+ */
 class StandingCalibration(
     private val extractor: FeatureExtractor,
     private val side: ObservedSide,
     private val requiredSamples: Int = 12,
+    private val minStandingKneeDeg: Double = 0.0,
 ) {
-    init { require(requiredSamples >= 3) }
+    init {
+        require(requiredSamples >= 3)
+        require(minStandingKneeDeg.isFinite() && minStandingKneeDeg in 0.0..180.0)
+    }
 
     private val lengths = ArrayList<Double>(requiredSamples)
     private var tokenKey: String? = null
@@ -34,7 +42,9 @@ class StandingCalibration(
         lastFrame = m.frameId
         val f = extractor.extract(observation, side, null)
         val length = f.projectedLegLengthPx
-        if (length == null || !length.isFinite() || length < 1.0) {
+        val knee = f.kneeAngleDeg
+        if (length == null || !length.isFinite() || length < 1.0 ||
+            knee == null || !knee.isFinite() || knee < minStandingKneeDeg) {
             lengths.clear()
             return null
         }
