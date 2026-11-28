@@ -1,0 +1,43 @@
+# Trạng thái và bằng chứng (cập nhật 28/11/2026)
+
+## Quy ước trạng thái
+
+- **PASS:** chạy thật và có bằng chứng.
+- **PASS-JVM:** đạt bằng unit test với dữ liệu tổng hợp, chưa có bằng chứng trên điện thoại.
+- **DIAGNOSTIC:** chạy trên dữ liệu thật nhưng không có ground truth.
+- **NOT_RUN:** chưa chạy, hoặc thiếu điều kiện để chạy.
+- **NOT_INTEGRATED:** có code nhưng chưa nối vào app.
+
+## Ứng dụng
+
+| Hạng mục | Trạng thái | Bằng chứng / ghi chú |
+|---|---|---|
+| Build debug, unit test, lint | PASS | 181 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi, 5 cảnh báo |
+| Cài và mở app, preview camera, pose Full/CPU | PASS | Xiaomi 2511FPC34G, Android 16, 28/11/2026. Không có người trong khung thì hiện UNKNOWN |
+| Đưa app xuống nền rồi mở lại | PASS | 2 lần, không crash, cùng PID (bản PR #18 và PR #19) |
+| Hiệu chỉnh khi có người, đếm squat thật | NOT_RUN | Cần người tập trước camera |
+| Thiếu dữ liệu 3 mức, phục hồi không nối chu kỳ | PASS-JVM | `LiveWorkoutCoordinatorTest`, `MissingDataPolicyTest`. Chưa có bằng chứng trên điện thoại |
+| P1 live (EMA Δt, cửa sổ chất lượng, dwell, chặn tốc độ góc) | PASS-JVM | `P1EngineTest`, `P1MotionAnalyzerTest`. Chọn B0/P1 được trên app |
+| Phản hồi trung tính và âm thanh | PASS-JVM | `FeedbackControllerTest`. Chưa nghe thử khi có người tập |
+| Lịch sử phiên (file) | PASS-JVM | `SessionHistoryTest`. Chưa thử trên máy với phiên có người tập |
+| C1/C2 | NOT_RUN | Luôn UNKNOWN: chưa có TemplateVersion và mục tiêu đã kiểm định |
+| Room theo ERD `docs/10` | NOT_INTEGRATED | Thay bằng kho file (DV08) |
+| CI | NOT_RUN | Đã cắt khỏi phạm vi mốc demo |
+
+## Thực nghiệm
+
+| Hạng mục | Trạng thái | Ghi chú |
+|---|---|---|
+| T1: B0 so với P1 trên cùng pose/timestamp | DIAGNOSTIC | B05 `pilot_20261128_dev03`, 5 clip pilot. Chỉ có số đếm và tỉ lệ UNKNOWN (`docs/23`) |
+| MAE số lần, macro F1 pha, ghép sự kiện, coverage C1/C2 | NOT_RUN | Chưa có nhãn hợp lệ. Split vẫn `PROPOSED_NOT_LOCKED` |
+| T2: Full so với Lite | NOT_RUN | Đã cắt khỏi phạm vi. Chưa có model Lite |
+| T3: độ trễ p50/p95, FPS, frame bỏ | NOT_RUN | Lượt trace 09/11 (p50 96 ms, p95 115 ms, 458 frame) **chỉ là smoke test**, không phải benchmark |
+| T4: ánh sáng/che khuất → tỉ lệ UNKNOWN | NOT_RUN | Cần quay có kiểm soát |
+| Bộ nhớ, pin, nhiệt | NOT_RUN | Có công cụ A06, chưa chạy theo protocol |
+
+## Nhóm cần cung cấp
+
+1. Nhãn số lần (và nếu có thể, nhãn pha) cho các clip pilot/dev theo protocol `docs/04`. Dùng file `clip_id,reference_completed_reps,label_status` với trạng thái `VALIDATED`.
+2. Khóa split dev/test và xử lý 2 nhóm video trùng byte.
+3. Một buổi chạy trên điện thoại có người tập: kịch bản `docs/26` mục 4, và một lượt đo hiệu năng theo mục 5.
+4. Review người cho các PR. Phần hiện có chỉ là review AI.
