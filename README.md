@@ -17,6 +17,7 @@ Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ cam
 - Tài liệu từng task:
   - [A05 điều phối và thiếu dữ liệu](docs/14_A05_DIEU_PHOI.md)
   - [B04 P1 live](docs/22_B04_P1_LIVE.md)
+  - [B05 replay và chỉ số](docs/23_B05_REPLAY_METRICS.md)
   - [C03 phản hồi](docs/24_C03_FEEDBACK.md)
   - [C04 lịch sử](docs/25_C04_HISTORY.md)
 
