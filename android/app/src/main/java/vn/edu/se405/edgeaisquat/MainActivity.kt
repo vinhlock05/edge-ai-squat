@@ -67,19 +67,19 @@ import vn.edu.se405.edgeaisquat.camera.OrientedFrame
 import vn.edu.se405.edgeaisquat.domain.contract.PoseLandmark
 import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
-import vn.edu.se405.edgeaisquat.domain.session.SessionCommand
 import vn.edu.se405.edgeaisquat.domain.session.SessionController
 import vn.edu.se405.edgeaisquat.domain.session.SessionState
-import vn.edu.se405.edgeaisquat.domain.session.SessionPipeline
 import vn.edu.se405.edgeaisquat.domain.session.BaselineMotionAnalyzer
-import vn.edu.se405.edgeaisquat.domain.session.StandingReferenceProvider
-import vn.edu.se405.edgeaisquat.domain.session.PipelineOutput
+import vn.edu.se405.edgeaisquat.domain.session.LiveSnapshot
+import vn.edu.se405.edgeaisquat.domain.session.LiveWorkoutCoordinator
+import vn.edu.se405.edgeaisquat.domain.session.MissingDataConfig
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineConfig
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureQualityConfig
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureExtractor
 import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
 import vn.edu.se405.edgeaisquat.domain.feature.StandingCalibration
-import vn.edu.se405.edgeaisquat.domain.feature.StandingReference
+import vn.edu.se405.edgeaisquat.ui.session.liveStatusText
+import vn.edu.se405.edgeaisquat.ui.session.phaseText
 import vn.edu.se405.edgeaisquat.pose.PoseEngine
 import vn.edu.se405.edgeaisquat.pose.PoseUiDelivery
 import vn.edu.se405.edgeaisquat.pose.UiDiscard
@@ -143,11 +143,7 @@ private fun CameraScreen(activity: ComponentActivity) {
     var overlayEnabled by rememberSaveable { mutableStateOf(true) }
     var showTools by rememberSaveable { mutableStateOf(false) }
     var liveOverlay by remember { mutableStateOf<LiveOverlay?>(null) }
-    var workoutStatus by remember { mutableStateOf("Hiệu chỉnh tư thế đứng") }
-    var workoutPhase by remember { mutableStateOf("UNKNOWN") }
-    var workoutCount by remember { mutableStateOf(0) }
-    var workoutReady by remember { mutableStateOf(false) }
-    var workoutActive by remember { mutableStateOf(false) }
+    var liveSnapshot by remember { mutableStateOf<LiveSnapshot?>(null) }
     var startWorkout by remember { mutableStateOf<(() -> Unit)?>(null) }
     var stopWorkout by remember { mutableStateOf<(() -> Unit)?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
@@ -202,45 +198,28 @@ private fun CameraScreen(activity: ComponentActivity) {
             val session = SessionController(UUID.randomUUID().toString())
             val quality = FeatureQualityConfig(minVisibility = .5f, minPresence = null, minVectorLengthPx = 1.0)
             val side = ObservedSide.LEFT
+            // Demo configuration (NOT_LOCKED): chosen for the live demo, not on development data.
             val b0Config = BaselineConfig("demo-b0-v1", .35, 160.0, 145.0, 12.0, 20.0, 700)
-            // Calibrate only on frames that already look like standing for B0.
-            val calibration = StandingCalibration(FeatureExtractor(quality), side, minStandingKneeDeg = b0Config.standingEnterDeg)
-            val reference = java.util.concurrent.atomic.AtomicReference<StandingReference?>(null)
-            val analyzer = BaselineMotionAnalyzer(
-                b0Config, quality, side,
-                StandingReferenceProvider { reference.get() },
+            val missingData = MissingDataConfig(maxTolerableGapMs = 400)
+            val coordinator = LiveWorkoutCoordinator(
+                session,
+                // Calibrate only on frames that already look like standing for B0.
+                StandingCalibration(FeatureExtractor(quality), side, minStandingKneeDeg = b0Config.standingEnterDeg),
+                { refs -> BaselineMotionAnalyzer(b0Config, quality, side, refs, missingData) },
             )
-            // At most one queued analysis task; newer poses are dropped while the worker is busy.
-            val workerBusy = AtomicBoolean(false)
-            val pipeline = SessionPipeline(session, analyzer, orderedCapacity = 64)
-            stopWorkout = {
-                pipeline.dispatch(SessionCommand.PAUSE)
-                workoutActive = false
-                workoutStatus = "Đã dừng phiên · chu kỳ chưa hoàn tất bị gián đoạn"
-            }
+            // All coordinator calls run on this single worker. Poses are dropped while it is
+            // busy (at most one pending); commands are always queued.
             val workoutWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
-            startWorkout = {
-                if (session.snapshot().state == SessionState.READY) {
-                    val result = pipeline.dispatch(SessionCommand.START).result
-                    if (result is vn.edu.se405.edgeaisquat.domain.session.SessionResult.Accepted) {
-                        session.currentToken()?.let { token ->
-                            val old = reference.get()
-                            if (old != null) reference.set(old.copy(token = token))
-                            workoutActive = true
-                            workoutStatus = "Đang tập · C1/C2 UNKNOWN"
-                        }
-                    }
-                }
+            val workerBusy = AtomicBoolean(false)
+            fun publish(snapshot: LiveSnapshot) = activity.runOnUiThread { if (active.get()) liveSnapshot = snapshot }
+            fun command(block: () -> LiveSnapshot) {
+                if (!workoutWorker.isShutdown) workoutWorker.execute { publish(block()) }
             }
+            startWorkout = { command { coordinator.start() } }
+            stopWorkout = { command { coordinator.stop() } }
             val sessionObserver = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) pipeline.dispatch(SessionCommand.PAUSE)
-                if (event == Lifecycle.Event.ON_START && session.snapshot().state == SessionState.PAUSED) {
-                    pipeline.dispatch(SessionCommand.RESUME)
-                    workoutActive = false
-                    workoutReady = false
-                    calibration.reset()
-                    workoutStatus = "Tạm dừng · hiệu chỉnh lại trước khi tiếp tục"
-                }
+                if (event == Lifecycle.Event.ON_STOP) command { coordinator.pause() }
+                if (event == Lifecycle.Event.ON_START) command { coordinator.resume() }
             }
             activity.lifecycle.addObserver(sessionObserver)
             var receivedCount = 0L // Written only by CameraX's single analyzer executor.
@@ -251,6 +230,16 @@ private fun CameraScreen(activity: ComponentActivity) {
             val poseDelivery = PoseUiDelivery({ activity.runOnUiThread(it) }, validPoseUpdate)
             val poseErrorDelivery = PoseUiDelivery({ activity.runOnUiThread(it) }, validPoseUpdate)
             val poseEngine = PoseEngine(context.applicationContext, session, onResult = { observation, frame ->
+                // Analysis goes straight to the worker, not through the UI thread.
+                if (active.get() && adapter.isCurrent(frame.lifecycleEpoch) && workerBusy.compareAndSet(false, true)) {
+                    try {
+                        workoutWorker.execute {
+                            try { publish(coordinator.onPose(observation)) } finally { workerBusy.set(false) }
+                        }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        workerBusy.set(false)
+                    }
+                }
                 poseDelivery.submit(observation.metadata.token, frame.lifecycleEpoch, onDiscard = { why ->
                     val reason = when (why) {
                         UiDiscard.CLOSED -> TraceReason.CLOSED
@@ -271,63 +260,6 @@ private fun CameraScreen(activity: ComponentActivity) {
                         )
                     } else null
                     val update: () -> Unit = {
-                        if (!workoutReady && session.snapshot().state in setOf(SessionState.PREPARING, SessionState.RECOVERING)) {
-                            val recovering = session.snapshot().state == SessionState.RECOVERING
-                            val calibrated = calibration.observe(observation)
-                            if (calibrated != null) {
-                                reference.set(calibrated)
-                                if (recovering) pipeline.dispatch(SessionCommand.RECOVERY_READY, observation.metadata.token)
-                                else pipeline.dispatch(SessionCommand.MARK_READY, observation.metadata.token)
-                                workoutReady = true
-                                workoutStatus = "Đứng yên đã hiệu chỉnh · sẵn sàng bắt đầu"
-                            } else {
-                                workoutStatus = if (observation.status == PoseStatus.SUCCESS) "Đang hiệu chỉnh tư thế đứng…" else "UNKNOWN · chưa thấy pose"
-                            }
-                        }
-                        if (workoutActive && workerBusy.compareAndSet(false, true)) {
-                            val admitted = observation
-                            workoutWorker.execute { try {
-                                pipeline.observe(admitted)
-                                val phaseSnapshot = analyzer.currentPhase().name
-                                var batch = pipeline.peekOrderedBatch()
-                                while (batch != null) {
-                                    val currentBatch = batch
-                                    val outputs = currentBatch.outputs
-                                    val handled = java.util.concurrent.CountDownLatch(1)
-                                    activity.runOnUiThread {
-                                        outputs.forEach { output -> when (output) {
-                                            is PipelineOutput.Effect -> when (output.effect) {
-                                                is vn.edu.se405.edgeaisquat.domain.session.SessionEffect.RepetitionCompleted -> workoutCount = session.snapshot().completedRepetitions
-                                                is vn.edu.se405.edgeaisquat.domain.session.SessionEffect.RepetitionInterrupted -> {
-                                                    workoutStatus = "UNKNOWN · squat bị gián đoạn · hiệu chỉnh lại"
-                                                    workoutActive = false
-                                                    workoutReady = false
-                                                    calibration.reset()
-                                                    pipeline.dispatch(SessionCommand.BEGIN_RECOVERY)
-                                                }
-                                                is vn.edu.se405.edgeaisquat.domain.session.SessionEffect.SegmentClosed -> Unit
-                                            }
-                                            is PipelineOutput.Assessment -> Unit
-                                        } }
-                                        pipeline.ackOrdered(currentBatch.sequence)
-                                        handled.countDown()
-                                    }
-                                    handled.await()
-                                    batch = pipeline.peekOrderedBatch()
-                                }
-                                activity.runOnUiThread {
-                                    workoutPhase = phaseSnapshot
-                                    if (observation.status == PoseStatus.NO_POSE) {
-                                        workoutStatus = "UNKNOWN · chưa thấy pose · hiệu chỉnh lại"
-                                        workoutActive = false
-                                        workoutReady = false
-                                        calibration.reset()
-                                        if (session.snapshot().state == SessionState.LOST) pipeline.dispatch(SessionCommand.BEGIN_RECOVERY)
-                                    }
-                                    else if (pipeline.orderedFault() != null) { workoutStatus = "UNKNOWN · thiếu event"; workoutActive = false }
-                                }
-                            } finally { workerBusy.set(false) } }
-                        }
                         val knee = observation.landmarks.getOrNull(25)
                         val isFresh = SystemClock.elapsedRealtime() - frame.receivedMonoMs < OVERLAY_MAX_AGE_MS
                         poseError = null
@@ -410,9 +342,10 @@ private fun CameraScreen(activity: ComponentActivity) {
                 skeletonSample = null
                 liveOverlay = null
                 activity.lifecycle.removeObserver(sessionObserver)
-                session.dispatch(SessionCommand.FINISH)
                 adapter.close()
                 poseEngine.close()
+                // FINISH runs after any queued work, on the coordinator's own thread.
+                try { workoutWorker.execute { coordinator.finish() } } catch (_: java.util.concurrent.RejectedExecutionException) { }
                 workoutWorker.shutdown()
                 startWorkout = null
                 stopWorkout = null
@@ -495,13 +428,15 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
                 Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(workoutStatus, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Pha: $workoutPhase · Số lần hoàn tất: $workoutCount", style = MaterialTheme.typography.bodyMedium)
-                        Text("B0 thử nghiệm · C1/C2 UNKNOWN (chưa có mục tiêu đã xác nhận)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val live = liveSnapshot
+                        Text(liveStatusText(live), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Số lần hoàn tất: ${live?.completedRepetitions ?: 0}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Pha: ${phaseText(live?.phase)} · Lần bị gián đoạn (không tính): ${live?.interruptedRepetitions ?: 0}", style = MaterialTheme.typography.bodyMedium)
+                        Text("${live?.methodId ?: "B0"} · C1/C2 UNKNOWN (chưa có mục tiêu đã xác nhận)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (workoutReady && !workoutActive) Button(onClick = { startWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Bắt đầu tập") }
-                if (workoutActive) OutlinedButton(onClick = { stopWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Dừng phiên") }
+                if (liveSnapshot?.canStart == true) Button(onClick = { startWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Bắt đầu tập") }
+                if (liveSnapshot?.state == SessionState.ACTIVE) OutlinedButton(onClick = { stopWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Dừng tập") }
                 if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive) {
                     TextButton(onClick = { traceRun?.close(); traceActive = false }) {
                         Text("Dừng ghi kiểm thử")
