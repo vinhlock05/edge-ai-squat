@@ -58,6 +58,30 @@ class BaselineMotionAnalyzerTest {
         assertTrue(signals.none { it is AnalysisSignal.TrackingLost || it is AnalysisSignal.Assessment })
     }
 
+    @Test fun tolerantPolicySkipsShortMissingJointRunWithoutSignals() {
+        val analyzer = BaselineMotionAnalyzer(config.copy(maxGapMs = 600), quality, ObservedSide.LEFT,
+            StandingReferenceProvider { reference(it) }, MissingDataConfig(300))
+        analyzer.analyze(pose(170.0, 0))
+        analyzer.analyze(pose(145.0, 100))
+        assertEquals(emptyList<AnalysisSignal>(), analyzer.analyze(pose(ms = 200, omitKnee = true)))
+        assertEquals(FrameStatus.SHORT_GAP, analyzer.lastFrameStatus())
+        assertEquals(emptyList<AnalysisSignal>(), analyzer.analyze(pose(ms = 300, status = PoseStatus.NO_POSE)))
+        val signals = listOf(130.0, 136.0, 140.0, 165.0)
+            .flatMapIndexed { i, angle -> analyzer.analyze(pose(angle, 400L + i * 100)) }
+        assertEquals(FrameStatus.VALID, analyzer.lastFrameStatus())
+        assertTrue(signals.single() is AnalysisSignal.CompleteRepetition)
+    }
+
+    @Test fun tolerantPolicyStillClosesAfterLongMissingRun() {
+        val analyzer = BaselineMotionAnalyzer(config.copy(maxGapMs = 600), quality, ObservedSide.LEFT,
+            StandingReferenceProvider { reference(it) }, MissingDataConfig(300))
+        analyzer.analyze(pose(170.0, 0))
+        assertEquals(emptyList<AnalysisSignal>(), analyzer.analyze(pose(ms = 300, status = PoseStatus.NO_POSE)))
+        assertEquals(listOf(AnalysisSignal.TrackingLost(AnalyzerLossReason.NO_POSE)),
+            analyzer.analyze(pose(ms = 301, status = PoseStatus.NO_POSE)))
+        assertEquals(FrameStatus.LOST, analyzer.lastFrameStatus())
+    }
+
     @Test fun missingPoseAndEngineErrorProduceDistinctTerminalLoss() {
         val cases = listOf(PoseStatus.NO_POSE to AnalyzerLossReason.NO_POSE,
             PoseStatus.ERROR to AnalyzerLossReason.POSE_ERROR)
