@@ -49,8 +49,8 @@ adb install -r android\app\build\outputs\apk\debug\app-debug.apk
 | 4 | Che chân hoặc bước lệch khỏi khung **rất ngắn** (dưới 0,4 s) | "UNKNOWN tạm thời", lần đang tập vẫn được giữ |
 | 5 | Đi ra khỏi khung khi đang xuống, chờ khoảng 2 s rồi quay lại ở tư thế ngồi | "Mất dấu…". Số "lần bị gián đoạn" tăng 1, số hoàn tất **không** tăng. Khi đứng dậy, app hiệu chỉnh lại, tự tiếp tục, lần dở không bị cộng |
 | 6 | Bấm Home rồi mở lại app | Tạm dừng. Khi quay lại thì hiệu chỉnh lại và tự tiếp tục |
-| 7 | Bấm "Đổi sang P1", lặp bước 2–3 | Phiên mới dùng P1 (`P1:demo-p1-v2`) |
-| 8 | Bấm "Kết thúc phiên và lưu", rồi "Xem lịch sử phiên" | Phiên vừa tập: phương pháp, số lần, các lần gián đoạn và thời điểm |
+| 7 | Bấm "Kết thúc phiên và lưu", rồi "Xem lịch sử phiên" | Phiên vừa tập: phương pháp, số lần, các lần gián đoạn và thời điểm |
+| 8 | Bấm "Đổi sang P1", lặp bước 2–3 | Phiên mới dùng P1 (`P1:demo-p1-v2`). Nút đổi chỉ hiện khi phiên chưa có lần squat nào; nếu đã tập thì phải kết thúc phiên trước, nên không mất phiên vì bấm nhầm |
 
 **Nói rõ khi trình bày:**
 - C1/C2 đang là UNKNOWN vì chưa có mẫu mục tiêu đã kiểm định.
