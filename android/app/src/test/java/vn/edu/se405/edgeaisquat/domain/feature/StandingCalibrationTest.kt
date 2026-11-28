@@ -37,6 +37,30 @@ class StandingCalibrationTest {
         assertNotNull(c.observe(observation(6, token = SessionToken("s", "b", 2))))
     }
 
+    private fun bentObservation(frame: Long): PoseObservation {
+        val meta = FrameMetadata(SessionToken("s", "a", 1), frame, frame * 33, "camera", frame * 33, frame * 33,
+            200, 100, 0)
+        // Hip above knee, ankle displaced sideways: knee angle well below 160 degrees.
+        val points = listOf(
+            PoseLandmark(11,.5f,.0f,0f,.9f), PoseLandmark(23,.5f,.1f,0f,.9f),
+            PoseLandmark(25,.5f,.5f,0f,.9f), PoseLandmark(27,.9f,.6f,0f,.9f),
+        )
+        return PoseObservation(meta, frame * 33, points, PoseStatus.SUCCESS)
+    }
+
+    @Test fun crouchedFramesNeverProduceReference() {
+        val c = StandingCalibration(extractor, ObservedSide.LEFT, 3, minStandingKneeDeg = 160.0)
+        repeat(6) { assertNull(c.observe(bentObservation(it.toLong()))) }
+        assertFalse(c.ready)
+        // A crouched frame inside a window clears it; three straight frames are needed again.
+        assertNull(c.observe(observation(10)))
+        assertNull(c.observe(observation(11)))
+        assertNull(c.observe(bentObservation(12)))
+        assertNull(c.observe(observation(13)))
+        assertNull(c.observe(observation(14)))
+        assertNotNull(c.observe(observation(15)))
+    }
+
     @Test fun resetRequiresNewWindow() {
         val c = StandingCalibration(extractor, ObservedSide.LEFT, 3)
         c.observe(observation(0)); c.observe(observation(1)); assertNotNull(c.observe(observation(2)))

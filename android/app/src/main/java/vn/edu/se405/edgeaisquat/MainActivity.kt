@@ -202,12 +202,16 @@ private fun CameraScreen(activity: ComponentActivity) {
             val session = SessionController(UUID.randomUUID().toString())
             val quality = FeatureQualityConfig(minVisibility = .5f, minPresence = null, minVectorLengthPx = 1.0)
             val side = ObservedSide.LEFT
-            val calibration = StandingCalibration(FeatureExtractor(quality), side)
+            val b0Config = BaselineConfig("demo-b0-v1", .35, 160.0, 145.0, 12.0, 20.0, 700)
+            // Calibrate only on frames that already look like standing for B0.
+            val calibration = StandingCalibration(FeatureExtractor(quality), side, minStandingKneeDeg = b0Config.standingEnterDeg)
             val reference = java.util.concurrent.atomic.AtomicReference<StandingReference?>(null)
             val analyzer = BaselineMotionAnalyzer(
-                BaselineConfig("demo-b0-v1", .35, 160.0, 145.0, 12.0, 20.0, 700), quality, side,
+                b0Config, quality, side,
                 StandingReferenceProvider { reference.get() },
             )
+            // At most one queued analysis task; newer poses are dropped while the worker is busy.
+            val workerBusy = AtomicBoolean(false)
             val pipeline = SessionPipeline(session, analyzer, orderedCapacity = 64)
             stopWorkout = {
                 pipeline.dispatch(SessionCommand.PAUSE)
@@ -280,9 +284,9 @@ private fun CameraScreen(activity: ComponentActivity) {
                                 workoutStatus = if (observation.status == PoseStatus.SUCCESS) "Đang hiệu chỉnh tư thế đứng…" else "UNKNOWN · chưa thấy pose"
                             }
                         }
-                        if (workoutActive) {
+                        if (workoutActive && workerBusy.compareAndSet(false, true)) {
                             val admitted = observation
-                            workoutWorker.execute {
+                            workoutWorker.execute { try {
                                 pipeline.observe(admitted)
                                 val phaseSnapshot = analyzer.currentPhase().name
                                 var batch = pipeline.peekOrderedBatch()
@@ -322,7 +326,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                                     }
                                     else if (pipeline.orderedFault() != null) { workoutStatus = "UNKNOWN · thiếu event"; workoutActive = false }
                                 }
-                            }
+                            } finally { workerBusy.set(false) } }
                         }
                         val knee = observation.landmarks.getOrNull(25)
                         val isFresh = SystemClock.elapsedRealtime() - frame.receivedMonoMs < OVERLAY_MAX_AGE_MS
