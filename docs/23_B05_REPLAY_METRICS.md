@@ -52,7 +52,7 @@ Tên clip "good/bad" **không phải** nhãn C1/C2 và không được dùng.
 - **Run:** `pilot_20261128_dev03`. Chạy lại sau khi sửa theo review: dwell không còn được tính qua gap, và minimum ghi nhận cả trong lúc đang dwell. Bản dev02 trước đó có P1_full = 24/9, P1_dwell = 19/12.
 - **Input:** 5 clip pilot nhìn nghiêng, model Full SHA-256 `4eaa5eb7…ec4ad`, split `PROPOSED_NOT_LOCKED`.
 - **Cấu hình:** `demo-b0-v2` / `demo-p1-v2`, trạng thái `NOT_LOCKED`.
-- **Code:** commit 2825289 cộng thay đổi B04/B05 chưa commit lúc chạy. Cần chạy lại sau khi merge để có commit cố định.
+- **Code:** lượt dev03 chạy trên commit 2825289 cộng thay đổi B04/B05 chưa commit. Đã chạy lại trên commit cố định `56d1636` (cây sạch, run `pilot_20261128_56d1636`, manifest ghi `gitCommit: 56d1636`). Kết quả trùng khớp từng clip và từng phương pháp với dev03, nên bảng dưới dùng được cho commit này.
 
 | Method | Tổng hoàn tất | Tổng gián đoạn | Tỉ lệ frame UNKNOWN TB | MAE số lần |
 |---|---|---|---|---|

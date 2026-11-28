@@ -28,7 +28,7 @@
 
 | Hạng mục | Trạng thái | Ghi chú |
 |---|---|---|
-| T1: B0 so với P1 trên cùng pose/timestamp | DIAGNOSTIC | B05 `pilot_20261128_dev03`, 5 clip pilot. Chỉ có số đếm và tỉ lệ UNKNOWN (`docs/23`) |
+| T1: B0 so với P1 trên cùng pose/timestamp | DIAGNOSTIC | B05 `pilot_20261128_56d1636` (commit cố định, trùng dev03), 5 clip pilot. Chỉ có số đếm và tỉ lệ UNKNOWN (`docs/23`) |
 | MAE số lần, macro F1 pha, ghép sự kiện, coverage C1/C2 | NOT_RUN | Chưa có nhãn hợp lệ. Split vẫn `PROPOSED_NOT_LOCKED` |
 | T2: Full so với Lite | NOT_RUN | Đã cắt khỏi phạm vi. Chưa có model Lite |
 | T3: độ trễ p50/p95, FPS, frame bỏ | NOT_RUN | Lượt trace 09/11 (p50 96 ms, p95 115 ms, 458 frame) **chỉ là smoke test**, không phải benchmark |
