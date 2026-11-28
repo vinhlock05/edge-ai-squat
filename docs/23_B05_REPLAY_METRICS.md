@@ -18,7 +18,7 @@ $env:B05_GIT_COMMIT = (git rev-parse --short HEAD)
 
 Output nằm ở `data/processed/b05_<run_id>/`:
 - `<clip>/<method>/frames.csv`: log từng frame gồm frame_id, source_ms, pose_status, trạng thái phiên, pha, thông điệp, số đếm. **Không có ảnh, không có keypoints.**
-- `summary.csv`.
+- `summary.csv`. Cột `frames_not_fed` đếm frame input mà phiên không nhận được (không có token). Lớn hơn 0 nghĩa là lượt đó không xem hết clip: script chỉ số sẽ từ chối tính và báo lỗi, thay vì im lặng dùng số đếm thiếu.
 - `manifest.json`: cấu hình, hash frames/model, commit, trạng thái split.
 
 ## Chỉ số

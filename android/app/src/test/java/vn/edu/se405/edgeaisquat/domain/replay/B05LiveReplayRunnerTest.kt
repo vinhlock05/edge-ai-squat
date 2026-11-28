@@ -67,6 +67,26 @@ class B05LiveReplayRunnerTest {
         assertEquals(1, result.openAtEndOfInput)
     }
 
+    @Test fun everyInputFrameIsFedOnACleanRun() {
+        val poses = syntheticPoses(standing + squat + listOf(null, null) + squat + standing)
+        val result = replay(AnalysisMethod.P1, poses)
+        assertEquals(0, result.framesNotFed)
+        assertTrue(result.fedAllInput)
+        assertEquals(poses.size, result.frames.size)
+    }
+
+    @Test fun framesTheSessionCannotTakeAreCountedNotSilentlyDropped() {
+        // A finished session has no token: nothing can be fed, and the result must say so.
+        val poses = syntheticPoses(standing + squat)
+        val result = LiveReplayRunner.run(poses, "synthetic") {
+            DemoConfigs.coordinator(it, AnalysisMethod.B0).also { c -> c.finish() }
+        }
+        assertEquals(poses.size, result.framesNotFed)
+        assertEquals(false, result.fedAllInput)
+        assertTrue(result.frames.isEmpty())
+        assertEquals(0, result.completed)
+    }
+
     @Test fun runPilotWhenExplicitlyRequested() {
         assumeTrue(System.getenv("B05_REPLAY_RUN_ID") != null)
         val runId = System.getenv("B05_REPLAY_RUN_ID")
@@ -88,7 +108,7 @@ class B05LiveReplayRunnerTest {
                     put(key) { s -> LiveWorkoutCoordinator(s, DemoConfigs.calibration(), DemoConfigs.analyzerFactory(AnalysisMethod.P1, cfg)) }
                 }
             }
-        val summary = StringBuilder("run_id,clip_id,method_key,method_id,frames,completed,interrupted,open_at_end_of_input,frames_sha256,model_sha256\n")
+        val summary = StringBuilder("run_id,clip_id,method_key,method_id,frames,completed,interrupted,open_at_end_of_input,frames_not_fed,frames_sha256,model_sha256\n")
         val clips = mutableListOf<Map<String, Any?>>()
         for (dir in inputs) {
             val input = B01ReplayInput.read(dir, allow)
@@ -103,7 +123,8 @@ class B05LiveReplayRunnerTest {
                 Files.createDirectories(methodDir)
                 Files.write(methodDir.resolve("frames.csv"), listOf(LiveReplayResult.CSV_HEADER) + result.csvRows())
                 summary.append(listOf(runId, input.clipId, key, result.methodId, poses.size, result.completed,
-                    result.interrupted, result.openAtEndOfInput, input.framesHash, input.modelHash).joinToString(",")).append('\n')
+                    result.interrupted, result.openAtEndOfInput, result.framesNotFed, input.framesHash, input.modelHash)
+                    .joinToString(",")).append('\n')
             }
         }
         Files.write(output.resolve("summary.csv"), summary.toString().toByteArray())

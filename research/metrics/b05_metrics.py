@@ -62,9 +62,14 @@ def summarize(run_dir: Path) -> list[ClipMethod]:
         summary = list(csv.DictReader(handle))
     results = []
     for row in summary:
+        where = f"{row['clip_id']}/{row['method_key']}"
+        # Older runs have no frames_not_fed column; they were checked by the count below.
+        not_fed = int(row.get("frames_not_fed") or 0)
+        if not_fed:
+            raise ValueError(f"{where}: replay did not feed {not_fed} input frames; counts are not comparable")
         frames = read_frames(run_dir / row["clip_id"] / row["method_key"] / "frames.csv")
         if len(frames) != int(row["frames"]):
-            raise ValueError(f"Frame count mismatch for {row['clip_id']}/{row['method_key']}")
+            raise ValueError(f"Frame count mismatch for {where}")
         active = [f for f in frames if f["session_state"] == "ACTIVE"]
         first_active = next((int(f["source_ms"]) for f in frames if f["session_state"] == "ACTIVE"), None)
         results.append(ClipMethod(

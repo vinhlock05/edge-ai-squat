@@ -41,7 +41,15 @@ data class LiveReplayResult(
     val interrupted: Int,
     /** A repetition still open at end of input; never counted as completed. */
     val openAtEndOfInput: Int,
+    /**
+     * Input frames that could not be fed because the session had no current token (no open
+     * segment). Not in [frames]. A run with any of these did not see the whole clip, so its
+     * counts must not be compared with other methods.
+     */
+    val framesNotFed: Int = 0,
 ) {
+    val fedAllInput: Boolean get() = framesNotFed == 0
+
     companion object {
         const val CSV_HEADER = "frame_id,source_ms,pose_status,session_state,phase,message,completed,interrupted"
     }
@@ -68,10 +76,16 @@ object LiveReplayRunner {
         val coordinator = coordinatorFactory(SessionController("replay"))
         val logs = ArrayList<ReplayFrameLog>(poses.size)
         var lastMs: Long? = null
+        var notFed = 0
         for (pose in poses) {
             require(lastMs == null || pose.sourceMs > requireNotNull(lastMs)) { "source time must increase" }
             lastMs = pose.sourceMs
-            val token = coordinator.currentToken() ?: break
+            // Never drop input silently: count every frame the session could not take.
+            val token = coordinator.currentToken()
+            if (token == null) {
+                notFed++
+                continue
+            }
             val metadata = FrameMetadata(token, pose.frameId, pose.sourceMs, timebaseId, pose.sourceMs, pose.sourceMs,
                 pose.widthPx, pose.heightPx, pose.rotationDegrees)
             var snapshot = coordinator.onPose(PoseObservation(metadata, pose.sourceMs, pose.landmarks, pose.status))
@@ -87,6 +101,7 @@ object LiveReplayRunner {
             completed = after.completedRepetitions,
             interrupted = beforeFinish.interruptedRepetitions,
             openAtEndOfInput = after.interruptedRepetitions - beforeFinish.interruptedRepetitions,
+            framesNotFed = notFed,
         )
     }
 }
