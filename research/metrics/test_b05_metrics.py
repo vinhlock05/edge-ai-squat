@@ -93,6 +93,24 @@ class B05MetricsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_metrics("--labels", self.labels("clip,reps\nclip_a,2\n"))
 
+    def test_rejects_run_that_did_not_feed_all_frames(self) -> None:
+        path = self.run_dir / "summary.csv"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        lines[0] = lines[0].replace("open_at_end_of_input,", "open_at_end_of_input,frames_not_fed,")
+        lines[1:] = [line.replace(",0,h,m", ",0,0,h,m") for line in lines[1:]]
+        lines[1] = lines[1].replace(",0,0,h,m", ",0,3,h,m")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "did not feed 3"):
+            self.run_metrics()
+
+    def test_accepts_new_summary_column_when_all_frames_fed(self) -> None:
+        path = self.run_dir / "summary.csv"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        lines[0] = lines[0].replace("open_at_end_of_input,", "open_at_end_of_input,frames_not_fed,")
+        lines[1:] = [line.replace(",0,h,m", ",0,0,h,m") for line in lines[1:]]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.run_metrics()
+
     def test_rejects_frame_count_mismatch(self) -> None:
         path = self.run_dir / "summary.csv"
         path.write_text(path.read_text(encoding="utf-8").replace(",4,", ",5,", 1), encoding="utf-8")
