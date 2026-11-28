@@ -1,6 +1,6 @@
 # A05: bộ điều phối phiên và phân tích
 
-`SessionPipeline` trong `android/app/src/main/java/vn/edu/se405/edgeaisquat/domain/session/` là phần tích hợp độc lập giữa `SessionController` và interface phân tích. Adapter B02/B03 đã được thử với pipeline trong JVM. Đây **chưa phải luồng tập hoàn chỉnh**: chưa nối vào camera/PoseEngine A04, giao diện C02, P1 hoàn chỉnh, FeedbackController C03, Room C01/C04 hay log thực nghiệm. Chưa nghiệm thu được một chu kỳ squat thật hoặc phản hồi trên điện thoại.
+`SessionPipeline` trong `android/app/src/main/java/vn/edu/se405/edgeaisquat/domain/session/` là phần tích hợp độc lập giữa `SessionController` và interface phân tích. Từ PR #18, camera/PoseEngine A04 → hiệu chỉnh → B02/B03 → pipeline → UI đã nối trong `MainActivity`. Từ nhánh `feature/a05-missing-data-policy`, luồng live đi qua `LiveWorkoutCoordinator` và có chính sách thiếu dữ liệu 3 mức (mục dưới). Vẫn chưa có P1 live, FeedbackController C03, lưu lịch sử hay log thực nghiệm; chưa nghiệm thu đếm squat có người thật trên điện thoại.
 
 ## API và trách nhiệm
 
@@ -12,6 +12,26 @@
 - Nếu analyzer báo `TrackingLost`, ném exception khi phân tích hoặc gửi tín hiệu bắt đầu/kết thúc chu kỳ bị controller từ chối, pipeline chuyển phiên sang `LOST`, trả effects gián đoạn và đánh dấu reset chờ. SessionController là nguồn effect ngắt chu kỳ; adapter không phát lại interruption của B03 như một effect thứ hai. Nếu kết quả hay exception thuộc token cũ, toàn bộ signals bị bỏ và không thay đổi phiên mới. Nếu reset lỗi, `analyzerReady` là false và không thể `START` cho tới khi reset thành công ở lần đổi segment tiếp theo. Lỗi không được xem là một lần squat hoàn tất; các output hợp lệ đã tạo trước lỗi vẫn phải được xử lý. Mỗi observation chấp nhận tối đa 64 signals; bản sao đọc tối đa 65 signals và vượt giới hạn sẽ chuyển LOST thay vì sao chép vô hạn hoặc giữ state-lock quá lâu.
 
 `BaselineMotionAnalyzer` là adapter thử nghiệm từ B02/B03 sang `MotionAnalyzer`, chưa nối vào app hoặc C02. `StandingReferenceProvider.referenceFor(observation)` do host cung cấp và phải trả reference phù hợp token, bên và hình học; adapter không tự tạo calibration hay chuyển reference sang token mới. Reference phải bất biến trong segment, và `reset()` xóa reference/engine. Chính sách prototype B0 hiện chuyển LOST **ngay** khi gặp `NO_POSE`, pose error, đặc trưng/reference không hợp lệ hoặc thay đổi, gap hay đảo chiều B03: đây là chính sách bảo thủ để không nối chu kỳ, không khẳng định người thật mất dấu. Chính sách dùng trong sản phẩm cần được xác thực bằng dữ liệu và tích hợp lifecycle. Chưa có mẫu/mục tiêu nên adapter không tạo assessment giả.
+
+## Luồng live và thiếu dữ liệu 3 mức
+
+`BaselineMotionAnalyzer` nhận thêm `MissingDataConfig(maxTolerableGapMs)`. Mặc định `STRICT` giữ hành vi cũ, tức đóng ngay khi gặp frame không dùng được. Frame không dùng được gồm: `NO_POSE`, pose error, thiếu khớp, confidence dưới ngưỡng hoặc góc không hợp lệ. Ngưỡng chất lượng tối thiểu dùng chung cho B0 và P1 (`isUsable`).
+
+| Mức | Điều kiện (đồng hồ nguồn) | Hành vi |
+|---|---|---|
+| 1. Thiếu ngắn | Khoảng từ frame hợp lệ cuối ≤ `maxTolerableGapMs` | Frame đó là UNKNOWN (`FrameStatus.SHORT_GAP`), không cập nhật EMA, không đổi pha, chu kỳ đang mở được giữ. UI báo "UNKNOWN tạm thời". |
+| 2. Mất dấu kéo dài | Vượt `maxTolerableGapMs`, dù frame tiếp theo còn thiếu hay đã hợp lệ | `TrackingLost`, phiên chuyển LOST, segment đóng, chu kỳ dở thành `RepetitionInterrupted` và không được cộng. |
+| 3. Phục hồi | Sau LOST | `LiveWorkoutCoordinator` gửi `BEGIN_RECOVERY` để mở segment mới, reset analyzer và hiệu chỉnh lại. Chỉ khi có cửa sổ tư thế đứng ổn định (góc gối ≥ ngưỡng đứng, độ dài chân dao động ≤ 15%) mới gửi `RECOVERY_READY`. Nếu người dùng đang tập thì tự `START` lại. Số lần đã hoàn tất được giữ. |
+
+- `maxTolerableGapMs` phải nhỏ hơn `maxGapMs` của B0, để kiểm tra gap riêng của B0 không cắt trước.
+- **Không nối chu kỳ:** người quay lại khi đang ở đáy sẽ không qua được hiệu chỉnh cho tới khi đứng thẳng. Phần lên dở đó không được đếm. Test `longLossInterruptsAndRecoveryNeverStitchesTheRepetition` kiểm tra trường hợp này.
+- **Hiệu chỉnh:** `StandingCalibration` chỉ nhận frame có góc gối thô ≥ ngưỡng đứng, nên tư thế đang ngồi không tạo được L_ref.
+- **Luồng thread:**
+  - `LiveWorkoutCoordinator` chạy trên một worker duy nhất. Pose từ callback MediaPipe đi thẳng tới worker, không qua UI thread. Khi worker bận, pose mới bị bỏ (tối đa 1 việc chờ).
+  - Lệnh start/stop/pause/resume luôn được xếp hàng trên cùng worker.
+  - Coordinator gọi `observe` cả ở PREPARING/READY/RECOVERING để reset chờ chạy trước `START`. Bản PR #18 trước đây không làm vậy, nên `START` sau phục hồi bị từ chối do reset còn chờ.
+- **Pause:** app ra nền thì `PAUSE`, chu kỳ dở bị gián đoạn. Mở lại thì `RESUME`, rồi hiệu chỉnh lại; nếu trước đó đang tập thì tự `START`. Nút "Dừng tập" đưa phiên về hiệu chỉnh và chờ người dùng bấm bắt đầu.
+- **Cấu hình demo** trong `MainActivity`: `maxTolerableGapMs = 400`, B0 `demo-b0-v1`. Trạng thái `NOT_LOCKED`, chưa chọn trên dữ liệu phát triển.
 
 ## Giao sự kiện có thứ tự trong RAM
 
@@ -42,3 +62,8 @@ Trong thư mục `android/` trên Windows:
 ```
 
 Trên macOS/Linux dùng `./gradlew :app:testDebugUnitTest --no-daemon`. Test `SessionPipelineTest` dùng **analyzer giả chỉ trong test** để kiểm tra hoàn tất một lần, gián đoạn khi pause/mất dấu, token cũ, thứ tự timestamp/timebase, thứ tự xen kẽ effect/assessment, từ chối assessment không hợp lệ và lỗi analyzer. Chúng kiểm tra điều phối trong JVM; không chứng minh khả năng nhận diện squat, camera, lifecycle Android, audio, lưu trữ, hiệu năng hay B0/P1 trên thiết bị thật.
+
+Các test bổ sung đều dùng chuỗi pose tổng hợp:
+- `MissingDataPolicyTest`
+- `LiveWorkoutCoordinatorTest`: hiệu chỉnh → một squat; tư thế ngồi không được hiệu chỉnh; gap ngắn giữ chu kỳ; mất dấu dài → gián đoạn → phục hồi không nối chu kỳ; pause/resume; dừng tập; kết thúc.
+- `BaselineMotionAnalyzerTest`: chính sách thiếu dữ liệu.
