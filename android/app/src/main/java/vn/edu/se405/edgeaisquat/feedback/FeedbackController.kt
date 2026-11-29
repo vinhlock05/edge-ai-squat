@@ -1,5 +1,6 @@
 package vn.edu.se405.edgeaisquat.feedback
 
+import vn.edu.se405.edgeaisquat.domain.assessment.AssessmentReasons
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentEvent
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
 import vn.edu.se405.edgeaisquat.domain.contract.FeedbackCommand
@@ -7,6 +8,7 @@ import vn.edu.se405.edgeaisquat.domain.contract.FeedbackPriority
 import vn.edu.se405.edgeaisquat.domain.contract.SessionToken
 import vn.edu.se405.edgeaisquat.domain.session.LiveMessage
 import vn.edu.se405.edgeaisquat.domain.session.LiveSnapshot
+import vn.edu.se405.edgeaisquat.domain.session.RepReport
 
 /** Stable message keys; text lives in [FeedbackMessages]. */
 object FeedbackKeys {
@@ -19,9 +21,10 @@ object FeedbackKeys {
 
 /**
  * C03: turns session state changes into neutral feedback commands. Rules:
- * - Status prompts (calibrated, started, lost, paused) and a repetition count only.
- * - An UNKNOWN assessment never produces feedback; MATCH/DEVIATION are only voiced when
- *   the caller states the target template is validated (none is, so none are voiced now).
+ * - Status prompts (calibrated, started, lost, paused) and a repetition count.
+ * - With [assessmentFeedback] (a template is configured), at most ONE corrective cue per
+ *   completed repetition, after its count: depth first (C1), else tempo (C2). A MATCH is
+ *   silent (no praise) and an UNKNOWN never produces feedback.
  * - Short gaps are shown on screen only (no audio) to avoid chatter.
  * - Each key has a cooldown; every command expires and carries the token it belongs to.
  * Pure and single-threaded; the player re-checks token and expiry before playing.
@@ -29,7 +32,7 @@ object FeedbackKeys {
 class FeedbackController(
     private val cooldownMs: Long = 1500,
     private val ttlMs: Long = 2500,
-    private val templateValidated: Boolean = false,
+    private val assessmentFeedback: Boolean = false,
 ) {
     private var previous: LiveSnapshot? = null
     private val lastIssued = HashMap<String, Long>()
@@ -55,14 +58,16 @@ class FeedbackController(
         if (next.completedRepetitions > prev.completedRepetitions) {
             keys += "${FeedbackKeys.REP_COMPLETED}:${next.completedRepetitions}" to FeedbackPriority.NORMAL
         }
+        val rep = next.lastRep
+        if (assessmentFeedback && rep != null && rep.repetitionId != prev.lastRep?.repetitionId) {
+            correctiveCue(rep)?.let { keys += it to FeedbackPriority.NORMAL }
+        }
         return keys.mapNotNull { (key, priority) -> issue(key, priority, token, nowMonoMs) }
     }
 
-    /** Assessment feedback: nothing for UNKNOWN, nothing without a validated template. */
-    fun onAssessment(event: AssessmentEvent, nowMonoMs: Long): FeedbackCommand? {
-        if (event.result == AssessmentResult.UNKNOWN || !templateValidated) return null
-        val key = "${event.criterionId.lowercase()}_${event.result.name.lowercase()}"
-        return issue(key, FeedbackPriority.NORMAL, event.token, nowMonoMs)
+    private fun correctiveCue(rep: RepReport): String? {
+        fun AssessmentEvent?.deviation() = this?.takeIf { it.result == AssessmentResult.DEVIATION }?.reason
+        return (rep.depth.deviation() ?: rep.tempo.deviation())?.takeIf { FeedbackMessages.text(it) != null }
     }
 
     private fun issue(key: String, priority: FeedbackPriority, token: SessionToken, now: Long): FeedbackCommand? {
@@ -86,6 +91,12 @@ object FeedbackMessages {
             FeedbackKeys.REP_COMPLETED -> count?.let { "$it" }
             FeedbackKeys.TRACKING_LOST -> "Mất dấu. Hãy đứng thẳng trong khung."
             FeedbackKeys.PAUSED -> "Tạm dừng."
+            // Corrective cues, relative to the user's own template (not a medical judgement).
+            AssessmentReasons.TOO_SHALLOW -> "Xuống sâu hơn."
+            AssessmentReasons.DESCENT_TOO_FAST -> "Xuống chậm lại."
+            AssessmentReasons.DESCENT_TOO_SLOW -> "Xuống nhanh hơn một chút."
+            AssessmentReasons.ASCENT_TOO_FAST -> "Đứng lên chậm lại."
+            AssessmentReasons.ASCENT_TOO_SLOW -> "Đứng lên nhanh hơn một chút."
             else -> null
         }
     }
