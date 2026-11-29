@@ -1,5 +1,8 @@
 package vn.edu.se405.edgeaisquat.domain.session
 
+import vn.edu.se405.edgeaisquat.domain.assessment.Criteria
+import vn.edu.se405.edgeaisquat.domain.assessment.RepMeasurement
+import vn.edu.se405.edgeaisquat.domain.contract.AssessmentEvent
 import vn.edu.se405.edgeaisquat.domain.contract.MotionPhase
 import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
@@ -19,14 +22,32 @@ data class LiveSnapshot(
     val interruptedRepetitions: Int,
     val message: LiveMessage,
     val methodId: String,
+    /** The most recently completed repetition of this session, with its C1/C2 if assessed. */
+    val lastRep: RepReport? = null,
 ) {
     val canStart: Boolean get() = state == SessionState.READY
     val canStop: Boolean get() = state in setOf(SessionState.ACTIVE, SessionState.RECOVERING, SessionState.READY)
 }
 
+/**
+ * One completed repetition as seen by the session: [ordinal] counts completed reps (1-based),
+ * [measurement] is null only if the analyzer did not expose one; [depth]/[tempo] are null
+ * when no template is configured (C1/C2 not assessed, i.e. UNKNOWN).
+ */
+data class RepReport(
+    val repetitionId: String,
+    val ordinal: Int,
+    val measurement: RepMeasurement?,
+    val depth: AssessmentEvent?,
+    val tempo: AssessmentEvent?,
+)
+
 /** Receives every ordered output (effects, assessments) before it is acknowledged. */
 fun interface LiveOutputSink {
     fun deliver(outputs: List<PipelineOutput>, snapshot: SessionSnapshot)
+
+    /** Called for each completed repetition, before [deliver] of the same batch. */
+    fun onRepetition(report: RepReport) {}
 }
 
 /**
@@ -54,6 +75,7 @@ class LiveWorkoutCoordinator(
     private var resumeTrainingAfterPause = false
     private var interrupted = 0
     private var lastMessage = LiveMessage.WAITING_FOR_POSE
+    private var lastRep: RepReport? = null
 
     val sessionId: String get() = session.snapshot().sessionId
     val methodId: String get() = analyzer.methodId
@@ -70,6 +92,7 @@ class LiveWorkoutCoordinator(
             interruptedRepetitions = interrupted,
             message = lastMessage,
             methodId = analyzer.methodId,
+            lastRep = lastRep,
         )
     }
 
@@ -189,8 +212,34 @@ class LiveWorkoutCoordinator(
             interrupted += batch.outputs.count {
                 it is PipelineOutput.Effect && it.effect is SessionEffect.RepetitionInterrupted
             }
-            sink.deliver(batch.outputs, pipeline.snapshot())
+            val snapshot = pipeline.snapshot()
+            repetitionReports(batch.outputs, snapshot.completedRepetitions).forEach {
+                lastRep = it
+                sink.onRepetition(it)
+            }
+            sink.deliver(batch.outputs, snapshot)
             pipeline.ackOrdered(batch.sequence)
+        }
+    }
+
+    /**
+     * The analyzer emits a completion and its C1/C2 in the same batch (one frame), so the
+     * batch's assessments belong to its completion; ordinals end at the session count.
+     */
+    private fun repetitionReports(outputs: List<PipelineOutput>, completedAfter: Int): List<RepReport> {
+        val completed = outputs.mapNotNull { (it as? PipelineOutput.Effect)?.effect as? SessionEffect.RepetitionCompleted }
+        if (completed.isEmpty()) return emptyList()
+        val assessments = outputs.filterIsInstance<PipelineOutput.Assessment>().map { it.event }
+        val measured = analyzer.lastCompletedRepetition()
+        return completed.mapIndexed { i, effect ->
+            val isLast = i == completed.lastIndex
+            RepReport(
+                repetitionId = effect.repetitionId,
+                ordinal = completedAfter - completed.lastIndex + i,
+                measurement = measured?.takeIf { it.repetitionId == effect.repetitionId },
+                depth = if (isLast) assessments.lastOrNull { it.criterionId == Criteria.DEPTH } else null,
+                tempo = if (isLast) assessments.lastOrNull { it.criterionId == Criteria.TEMPO } else null,
+            )
         }
     }
 
