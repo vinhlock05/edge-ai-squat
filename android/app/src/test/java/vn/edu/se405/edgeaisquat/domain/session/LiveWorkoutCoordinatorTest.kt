@@ -3,9 +3,15 @@ package vn.edu.se405.edgeaisquat.domain.session
 import kotlin.math.cos
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.edu.se405.edgeaisquat.domain.assessment.AssessmentReasons
+import vn.edu.se405.edgeaisquat.domain.assessment.CycleAssessor
+import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
+import vn.edu.se405.edgeaisquat.domain.assessment.TemplateStatus
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineConfig
+import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
 import vn.edu.se405.edgeaisquat.domain.contract.FrameMetadata
 import vn.edu.se405.edgeaisquat.domain.contract.PoseLandmark
 import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
@@ -55,6 +61,55 @@ class LiveWorkoutCoordinatorTest {
         assertEquals(1, after.completedRepetitions)
         assertEquals(0, after.interruptedRepetitions)
         assertTrue(outputs.any { it is PipelineOutput.Effect && it.effect is SessionEffect.RepetitionCompleted })
+    }
+
+    @Test fun withoutTemplateRepReportHasMeasurementButNoAssessment() {
+        calibrateAndStart()
+        val rep = requireNotNull(frames(*squat).lastRep)
+        assertEquals(1, rep.ordinal)
+        assertEquals(130.0, requireNotNull(rep.measurement).minKneeDeg, 1e-3)
+        assertNull(rep.depth)
+        assertNull(rep.tempo)
+    }
+
+    @Test fun templateAssessmentsPassThePipelineAndReachTheSinkBeforeTheBatch() {
+        val events = mutableListOf<String>()
+        val template = SquatTemplate("unit-tpl", TemplateStatus.PERSONAL, ObservedSide.LEFT, 125.0,
+            1L..5000L, 1L..5000L, 3, "unit")
+        val sink = object : LiveOutputSink {
+            override fun deliver(outputs: List<PipelineOutput>, snapshot: SessionSnapshot) {
+                outputs.forEach { o ->
+                    when (o) {
+                        is PipelineOutput.Assessment -> events += "assessment:${o.event.criterionId}"
+                        is PipelineOutput.Effect -> if (o.effect is SessionEffect.RepetitionCompleted) events += "completed"
+                        else -> Unit
+                    }
+                }
+            }
+            override fun onRepetition(report: RepReport) { events += "report:${report.ordinal}" }
+        }
+        val local = LiveWorkoutCoordinator(
+            SessionController("s2"),
+            StandingCalibration(FeatureExtractor(quality), ObservedSide.LEFT, 3, minStandingKneeDeg = 160.0),
+            { refs -> BaselineMotionAnalyzer(b0, quality, ObservedSide.LEFT, refs, MissingDataConfig(300), CycleAssessor(template)) },
+            sink,
+        )
+        var t = 0L
+        fun send(angle: Double): LiveSnapshot {
+            t += 100
+            val token = requireNotNull(local.currentToken())
+            val r = Math.toRadians(angle)
+            fun p(i: Int, x: Double, y: Double) = PoseLandmark(i, x.toFloat(), y.toFloat(), 0f, 1f, null)
+            return local.onPose(PoseObservation(FrameMetadata(token, t, t, "cam", t, t, 1000, 1000, 0), t + 1,
+                listOf(p(11, .5, .2), p(23, .5, .4), p(25, .5, .6), p(27, .5 + .2 * sin(r), .6 - .2 * cos(r))), PoseStatus.SUCCESS))
+        }
+        repeat(3) { send(175.0) }
+        local.start()
+        val rep = requireNotNull(squat.map { send(requireNotNull(it)) }.last().lastRep)
+        assertEquals(listOf("report:1", "completed", "assessment:C1", "assessment:C2"), events)
+        assertEquals(AssessmentResult.DEVIATION, rep.depth?.result) // bottom 130 > 125
+        assertEquals(AssessmentReasons.TOO_SHALLOW, rep.depth?.reason)
+        assertEquals(AssessmentResult.MATCH, rep.tempo?.result)
     }
 
     @Test fun crouchedPoseDoesNotCalibrate() {
