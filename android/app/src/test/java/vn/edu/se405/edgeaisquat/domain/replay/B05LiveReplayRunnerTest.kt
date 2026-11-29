@@ -52,6 +52,19 @@ class B05LiveReplayRunnerTest {
         assertEquals(poses.size, b0.csvRows().size)
     }
 
+    @Test fun eachCompletedRepIsReportedOnceWithMeasurementsButNoC1C2WithoutTemplate() {
+        val poses = syntheticPoses(standing + squat + squat + standing)
+        val result = replay(AnalysisMethod.P1, poses)
+        assertEquals(listOf(1, 2), result.reps.map { it.report.ordinal })
+        result.reps.forEach {
+            val m = requireNotNull(it.report.measurement)
+            assertTrue(m.minKneeDeg < DemoConfigs.b0.standingExitDeg && m.descentMs > 0 && m.ascentMs > 0) // EMA-filtered, so above the raw 95
+            assertEquals(null, it.report.depth)
+        }
+        assertEquals(2, result.repsCsvRows().size)
+        assertTrue(result.repsCsvRows().first().endsWith(",,,,"))
+    }
+
     @Test fun briefDipIsCountedByB0ButNotByP1() {
         // ~100 ms dip: B0's fixed EMA crosses its thresholds; P1 (Δt-EMA + dwell) does not.
         val dip = listOf(175.0, 100.0, 100.0, 100.0, 175.0, 175.0, 175.0, 175.0, 175.0, 175.0)
@@ -122,6 +135,7 @@ class B05LiveReplayRunnerTest {
                 val methodDir = output.resolve(input.clipId).resolve(key)
                 Files.createDirectories(methodDir)
                 Files.write(methodDir.resolve("frames.csv"), listOf(LiveReplayResult.CSV_HEADER) + result.csvRows())
+                Files.write(methodDir.resolve("reps.csv"), listOf(LiveReplayResult.REPS_CSV_HEADER) + result.repsCsvRows())
                 summary.append(listOf(runId, input.clipId, key, result.methodId, poses.size, result.completed,
                     result.interrupted, result.openAtEndOfInput, result.framesNotFed, input.framesHash, input.modelHash)
                     .joinToString(",")).append('\n')
@@ -135,7 +149,8 @@ class B05LiveReplayRunnerTest {
             "b0Config" to DemoConfigs.b0, "p1Configs" to DemoConfigs.p1Ablations, "missingData" to DemoConfigs.missingData,
             "calibrationSamples" to DemoConfigs.CALIBRATION_SAMPLES, "clips" to clips,
             "groundTruthUsed" to false, "c1c2Assessed" to false,
-            "note" to "Same poses and source timestamps for every method. Counts are not accuracy: no reference labels.",
+            "note" to "Same poses and source timestamps for every method. Counts are not accuracy: no reference labels. " +
+                "reps.csv holds per-rep depth/tempo measurements; C1/C2 are empty (no template in replay).",
         )
         Files.newBufferedWriter(output.resolve("manifest.json")).use {
             GsonBuilder().setPrettyPrinting().serializeNulls().create().toJson(manifest, it)

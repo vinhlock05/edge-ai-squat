@@ -7,6 +7,7 @@ import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
 import vn.edu.se405.edgeaisquat.domain.session.LiveMessage
 import vn.edu.se405.edgeaisquat.domain.session.LiveWorkoutCoordinator
+import vn.edu.se405.edgeaisquat.domain.session.RepReport
 import vn.edu.se405.edgeaisquat.domain.session.SessionController
 import vn.edu.se405.edgeaisquat.domain.session.SessionState
 
@@ -47,11 +48,21 @@ data class LiveReplayResult(
      * counts must not be compared with other methods.
      */
     val framesNotFed: Int = 0,
+    /** Completed repetitions in order, with measurements and C1/C2 (null = no template). */
+    val reps: List<ReplayRep> = emptyList(),
 ) {
     val fedAllInput: Boolean get() = framesNotFed == 0
 
     companion object {
         const val CSV_HEADER = "frame_id,source_ms,pose_status,session_state,phase,message,completed,interrupted"
+        const val REPS_CSV_HEADER =
+            "ordinal,repetition_id,completed_frame_id,completed_source_ms,min_knee_deg,descent_ms,ascent_ms,c1,c1_reason,c2,c2_reason"
+    }
+
+    fun repsCsvRows(): List<String> = reps.map { (frameId, sourceMs, r) ->
+        val m = r.measurement
+        listOf(r.ordinal, r.repetitionId, frameId, sourceMs, m?.minKneeDeg ?: "", m?.descentMs ?: "", m?.ascentMs ?: "",
+            r.depth?.result ?: "", r.depth?.reason ?: "", r.tempo?.result ?: "", r.tempo?.reason ?: "").joinToString(",")
     }
 
     fun csvRows(): List<String> = frames.map {
@@ -59,6 +70,9 @@ data class LiveReplayResult(
             .joinToString(",")
     }
 }
+
+/** A completed repetition and the input frame whose analysis completed it. */
+data class ReplayRep(val completedFrameId: Long, val completedSourceMs: Long, val report: RepReport)
 
 /**
  * Feeds pre-extracted poses through the exact live path (LiveWorkoutCoordinator: calibration,
@@ -77,6 +91,7 @@ object LiveReplayRunner {
         val logs = ArrayList<ReplayFrameLog>(poses.size)
         var lastMs: Long? = null
         var notFed = 0
+        val reps = mutableListOf<ReplayRep>()
         for (pose in poses) {
             require(lastMs == null || pose.sourceMs > requireNotNull(lastMs)) { "source time must increase" }
             lastMs = pose.sourceMs
@@ -89,6 +104,9 @@ object LiveReplayRunner {
             val metadata = FrameMetadata(token, pose.frameId, pose.sourceMs, timebaseId, pose.sourceMs, pose.sourceMs,
                 pose.widthPx, pose.heightPx, pose.rotationDegrees)
             var snapshot = coordinator.onPose(PoseObservation(metadata, pose.sourceMs, pose.landmarks, pose.status))
+            snapshot.lastRep?.takeIf { it.repetitionId != reps.lastOrNull()?.report?.repetitionId }?.let {
+                reps.add(ReplayRep(pose.frameId, pose.sourceMs, it))
+            }
             if (snapshot.canStart) snapshot = coordinator.start()
             logs.add(ReplayFrameLog(pose.frameId, pose.sourceMs, pose.status, snapshot.state, snapshot.phase,
                 snapshot.message, snapshot.completedRepetitions, snapshot.interruptedRepetitions))
@@ -102,6 +120,7 @@ object LiveReplayRunner {
             interrupted = beforeFinish.interruptedRepetitions,
             openAtEndOfInput = after.interruptedRepetitions - beforeFinish.interruptedRepetitions,
             framesNotFed = notFed,
+            reps = reps.toList(),
         )
     }
 }
