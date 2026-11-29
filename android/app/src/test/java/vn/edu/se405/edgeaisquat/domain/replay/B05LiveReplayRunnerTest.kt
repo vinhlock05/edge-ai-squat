@@ -107,10 +107,13 @@ class B05LiveReplayRunnerTest {
         val repo = Paths.get(System.getenv("B05_REPLAY_REPO") ?: error("Set B05_REPLAY_REPO")).toRealPath()
         val processed = repo.resolve("data/processed").toRealPath()
         val output = processed.resolve("b05_$runId")
+        // Default Full poses; B05_REPLAY_INPUT_PREFIX=b01_pilot_lite_ replays the same clips extracted with Lite.
+        val prefix = System.getenv("B05_REPLAY_INPUT_PREFIX") ?: "b01_pilot_full_"
+        require(prefix.matches(Regex("b01_[a-z0-9_]{1,40}"))) { "unsafe input prefix" }
         val inputs = Files.list(processed).use { s ->
-            s.filter { Files.isDirectory(it) && it.fileName.toString().startsWith("b01_pilot_full_") }.sorted().toList()
+            s.filter { Files.isDirectory(it) && it.fileName.toString().startsWith(prefix) }.sorted().toList()
         }
-        require(inputs.isNotEmpty()) { "No b01_pilot_full_* inputs" }
+        require(inputs.isNotEmpty()) { "No $prefix* inputs" }
         val allow = pilotAllowlist(repo)
         Files.createDirectory(output)
         val methods: Map<String, (vn.edu.se405.edgeaisquat.domain.session.SessionController) -> LiveWorkoutCoordinator> =
@@ -144,7 +147,7 @@ class B05LiveReplayRunnerTest {
         Files.write(output.resolve("summary.csv"), summary.toString().toByteArray())
         val manifest = linkedMapOf<String, Any?>(
             "schema" to "b05-live-replay-v1", "createdUtc" to Instant.now().toString(), "runId" to runId,
-            "split" to "pilot", "splitStatus" to "PROPOSED_NOT_LOCKED", "configStatus" to DemoConfigs.STATUS,
+            "split" to "pilot", "inputPrefix" to prefix, "splitStatus" to "PROPOSED_NOT_LOCKED", "configStatus" to DemoConfigs.STATUS,
             "gitCommit" to System.getenv("B05_GIT_COMMIT"), "methods" to methods.keys.toList(),
             "b0Config" to DemoConfigs.b0, "p1Configs" to DemoConfigs.p1Ablations, "missingData" to DemoConfigs.missingData,
             "calibrationSamples" to DemoConfigs.CALIBRATION_SAMPLES, "clips" to clips,
