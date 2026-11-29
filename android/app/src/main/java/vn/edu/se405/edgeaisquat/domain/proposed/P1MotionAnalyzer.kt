@@ -1,5 +1,7 @@
 package vn.edu.se405.edgeaisquat.domain.proposed
 
+import vn.edu.se405.edgeaisquat.domain.assessment.CycleAssessor
+import vn.edu.se405.edgeaisquat.domain.assessment.RepMeasurement
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineEvent
 import vn.edu.se405.edgeaisquat.domain.baseline.InterruptionReason
 import vn.edu.se405.edgeaisquat.domain.contract.MotionPhase
@@ -16,12 +18,14 @@ import vn.edu.se405.edgeaisquat.domain.session.LiveMotionAnalyzer
 import vn.edu.se405.edgeaisquat.domain.session.MissingDataConfig
 import vn.edu.se405.edgeaisquat.domain.session.MissingDataPolicy
 import vn.edu.se405.edgeaisquat.domain.session.StandingReferenceProvider
+import vn.edu.se405.edgeaisquat.domain.session.completionSignals
 import vn.edu.se405.edgeaisquat.domain.session.isUsable
 
 /**
  * B02 → P1 adapter for SessionPipeline. Same contract, reference rules, minimum quality
  * and missing-data policy as BaselineMotionAnalyzer, so B0/P1 differ only in the engine.
  * A velocity-gated outlier is handled like a missing frame (not a terminal loss).
+ * C1/C2 use the same shared assessor and measurement mapping as B0.
  */
 class P1MotionAnalyzer(
     private val config: P1Config,
@@ -29,6 +33,8 @@ class P1MotionAnalyzer(
     private val side: ObservedSide,
     private val references: StandingReferenceProvider,
     private val missingData: MissingDataConfig = MissingDataConfig.STRICT,
+    /** C1/C2 at the end of each repetition; null = no template, so no assessment. */
+    private val assessor: CycleAssessor? = null,
 ) : LiveMotionAnalyzer {
     init {
         require(missingData.maxTolerableGapMs < config.maxGapMs)
@@ -40,12 +46,15 @@ class P1MotionAnalyzer(
     private var boundReference: StandingReference? = null
     private var closed = false
     private var lastStatus = FrameStatus.VALID
+    private var lastCompleted: RepMeasurement? = null
 
     override val methodId: String get() = "P1:${config.configId}"
 
     override fun currentPhase(): MotionPhase = engine.currentPhase
 
     override fun lastFrameStatus(): FrameStatus = lastStatus
+
+    override fun lastCompletedRepetition(): RepMeasurement? = lastCompleted
 
     override fun reset() {
         engine = P1Engine(config)
@@ -98,11 +107,15 @@ class P1MotionAnalyzer(
         boundReference = reference
         lastStatus = FrameStatus.VALID
         if (result.events.any { it is BaselineEvent.RepetitionInterrupted }) return lost(AnalyzerLossReason.OTHER)
-        return result.events.mapNotNull { event ->
+        return result.events.flatMap { event ->
             when (event) {
-                is BaselineEvent.RepetitionStarted -> AnalysisSignal.BeginRepetition(event.id)
-                is BaselineEvent.RepetitionCompleted -> AnalysisSignal.CompleteRepetition(event.id)
-                else -> null
+                is BaselineEvent.RepetitionStarted -> listOf(AnalysisSignal.BeginRepetition(event.id))
+                is BaselineEvent.RepetitionCompleted -> {
+                    val (measurement, signals) = completionSignals(event, observation, side, assessor)
+                    lastCompleted = measurement
+                    signals
+                }
+                else -> emptyList()
             }
         }
     }

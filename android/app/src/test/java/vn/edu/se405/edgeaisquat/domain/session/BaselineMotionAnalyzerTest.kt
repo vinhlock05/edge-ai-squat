@@ -4,7 +4,13 @@ import kotlin.math.cos
 import kotlin.math.sin
 import org.junit.Assert.*
 import org.junit.Test
+import vn.edu.se405.edgeaisquat.domain.assessment.AssessmentReasons
+import vn.edu.se405.edgeaisquat.domain.assessment.Criteria
+import vn.edu.se405.edgeaisquat.domain.assessment.CycleAssessor
+import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
+import vn.edu.se405.edgeaisquat.domain.assessment.TemplateStatus
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineConfig
+import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
 import vn.edu.se405.edgeaisquat.domain.contract.FrameMetadata
 import vn.edu.se405.edgeaisquat.domain.contract.PoseLandmark
 import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
@@ -56,6 +62,25 @@ class BaselineMotionAnalyzerTest {
         val completed = signals.filterIsInstance<AnalysisSignal.CompleteRepetition>().single()
         assertEquals(begin.repetitionId, completed.repetitionId)
         assertTrue(signals.none { it is AnalysisSignal.TrackingLost || it is AnalysisSignal.Assessment })
+    }
+
+    @Test fun assessorEmitsDepthAndTempoRightAfterCompletionFromRepetitionMeasurements() {
+        // Depth target 135 deg: bottom 130 matches. Ascent 200 -> 500 ms = 300 ms is below 400 -> too fast.
+        val template = SquatTemplate("unit-tpl", TemplateStatus.PERSONAL, ObservedSide.LEFT, 135.0,
+            1L..5000L, 400L..5000L, 3, "unit")
+        val analyzer = BaselineMotionAnalyzer(config, quality, ObservedSide.LEFT, { reference(it) },
+            assessor = CycleAssessor(template))
+        val signals = listOf(170.0, 145.0, 130.0, 136.0, 140.0, 165.0)
+            .flatMapIndexed { i, angle -> analyzer.analyze(pose(angle, i * 100L)) }
+        val completeAt = signals.indexOfFirst { it is AnalysisSignal.CompleteRepetition }
+        val assessments = signals.drop(completeAt + 1).map { (it as AnalysisSignal.Assessment).event }
+        assertEquals(listOf(Criteria.DEPTH, Criteria.TEMPO), assessments.map { it.criterionId })
+        assertEquals(AssessmentResult.MATCH, assessments[0].result)
+        assertEquals(AssessmentReasons.ASCENT_TOO_FAST, assessments[1].reason)
+        assertEquals(500L, assessments[0].evidenceFrameId) // frame (id = ms here) that completed the repetition
+        val measured = requireNotNull(analyzer.lastCompletedRepetition())
+        assertEquals(130.0, measured.minKneeDeg, 1e-3) // float landmarks
+        assertEquals(300L, measured.ascentMs)
     }
 
     @Test fun tolerantPolicySkipsShortMissingJointRunWithoutSignals() {

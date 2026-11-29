@@ -1,5 +1,7 @@
 package vn.edu.se405.edgeaisquat.domain.session
 
+import vn.edu.se405.edgeaisquat.domain.assessment.CycleAssessor
+import vn.edu.se405.edgeaisquat.domain.assessment.RepMeasurement
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineConfig
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineEngine
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineEvent
@@ -19,7 +21,8 @@ fun interface StandingReferenceProvider {
 
 /**
  * Sequential B02 → B03 adapter for SessionPipeline. It has no calibration or thresholds
- * of its own and creates no assessment/feedback. A missing, changed or mismatched
+ * of its own and creates no feedback; C1/C2 come only from the optional shared assessor
+ * (same rule as P1), emitted right after the completion signal. A missing, changed or mismatched
  * reference closes the segment; it must never be silently rebound after START or recovery.
  * The host must process every pipeline output and revalidate tokens at admission.
  *
@@ -32,6 +35,8 @@ class BaselineMotionAnalyzer(
     private val side: ObservedSide,
     private val references: StandingReferenceProvider,
     private val missingData: MissingDataConfig = MissingDataConfig.STRICT,
+    /** C1/C2 at the end of each repetition; null = no template, so no assessment. */
+    private val assessor: CycleAssessor? = null,
 ) : LiveMotionAnalyzer {
     init {
         // A tolerated gap must end before B0's own gap check would interrupt.
@@ -44,12 +49,15 @@ class BaselineMotionAnalyzer(
     private var boundReference: StandingReference? = null
     private var closed = false
     private var lastStatus = FrameStatus.VALID
+    private var lastCompleted: RepMeasurement? = null
 
     override val methodId: String get() = "B0:${config.configId}"
 
     override fun currentPhase(): MotionPhase = engine.currentPhase
 
     override fun lastFrameStatus(): FrameStatus = lastStatus
+
+    override fun lastCompletedRepetition(): RepMeasurement? = lastCompleted
 
     override fun reset() {
         engine = BaselineEngine(config)
@@ -102,11 +110,15 @@ class BaselineMotionAnalyzer(
         // A repetition interruption is terminal. Never send it in the same batch as
         // begin/complete, and let SessionController emit the sole interruption effect.
         if (result.events.any { it is BaselineEvent.RepetitionInterrupted }) return lost(AnalyzerLossReason.OTHER)
-        return result.events.mapNotNull { event ->
+        return result.events.flatMap { event ->
             when (event) {
-                is BaselineEvent.RepetitionStarted -> AnalysisSignal.BeginRepetition(event.id)
-                is BaselineEvent.RepetitionCompleted -> AnalysisSignal.CompleteRepetition(event.id)
-                else -> null
+                is BaselineEvent.RepetitionStarted -> listOf(AnalysisSignal.BeginRepetition(event.id))
+                is BaselineEvent.RepetitionCompleted -> {
+                    val (measurement, signals) = completionSignals(event, observation, side, assessor)
+                    lastCompleted = measurement
+                    signals
+                }
+                else -> emptyList()
             }
         }
     }
