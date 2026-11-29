@@ -1,9 +1,9 @@
 package vn.edu.se405.edgeaisquat.feedback
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.edu.se405.edgeaisquat.domain.assessment.AssessmentReasons
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentEvent
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentScope
@@ -12,6 +12,7 @@ import vn.edu.se405.edgeaisquat.domain.contract.MotionPhase
 import vn.edu.se405.edgeaisquat.domain.contract.SessionToken
 import vn.edu.se405.edgeaisquat.domain.session.LiveMessage
 import vn.edu.se405.edgeaisquat.domain.session.LiveSnapshot
+import vn.edu.se405.edgeaisquat.domain.session.RepReport
 import vn.edu.se405.edgeaisquat.domain.session.SessionState
 
 class FeedbackControllerTest {
@@ -61,12 +62,39 @@ class FeedbackControllerTest {
             "${FeedbackKeys.REP_COMPLETED}:1", "${FeedbackKeys.REP_COMPLETED}:2"), k)
     }
 
-    @Test fun unknownAssessmentNeverProducesFeedback() {
-        fun event(result: AssessmentResult) = AssessmentEvent("e", "C1", AssessmentScope.CYCLE, result,
-            "target_not_configured", 1, 1, 2, token)
-        assertNull(FeedbackController(templateValidated = true).onAssessment(event(AssessmentResult.UNKNOWN), 0))
-        assertNull(FeedbackController(templateValidated = false).onAssessment(event(AssessmentResult.DEVIATION), 0))
-        assertEquals("c1_deviation", FeedbackController(templateValidated = true).onAssessment(event(AssessmentResult.DEVIATION), 0)?.messageKey)
+    private fun event(result: AssessmentResult, criterion: String, reason: String) =
+        AssessmentEvent("e-$criterion", criterion, AssessmentScope.CYCLE, result, reason, 1, 1, 2, token)
+
+    private fun report(id: String, depth: AssessmentResult?, depthReason: String, tempo: AssessmentResult?, tempoReason: String) =
+        RepReport(id, 1, null, depth?.let { event(it, "C1", depthReason) }, tempo?.let { event(it, "C2", tempoReason) })
+
+    private fun cueKeys(c: FeedbackController, rep: RepReport?): List<String> {
+        c.onSnapshot(snap(LiveMessage.ACTIVE, 0), token, 0)
+        return c.onSnapshot(snap(LiveMessage.ACTIVE, 1).copy(lastRep = rep), token, 5000).map { it.messageKey }
+    }
+
+    @Test fun oneCorrectiveCuePerRepDepthFirstAndOnlyWhenEnabled() {
+        val both = report("r1", AssessmentResult.DEVIATION, AssessmentReasons.TOO_SHALLOW,
+            AssessmentResult.DEVIATION, AssessmentReasons.DESCENT_TOO_FAST)
+        assertEquals(listOf("${FeedbackKeys.REP_COMPLETED}:1", AssessmentReasons.TOO_SHALLOW),
+            cueKeys(FeedbackController(assessmentFeedback = true), both))
+        assertEquals(listOf("${FeedbackKeys.REP_COMPLETED}:1"), cueKeys(FeedbackController(assessmentFeedback = false), both))
+        val tempoOnly = report("r1", AssessmentResult.MATCH, AssessmentReasons.OK,
+            AssessmentResult.DEVIATION, AssessmentReasons.ASCENT_TOO_SLOW)
+        assertEquals(AssessmentReasons.ASCENT_TOO_SLOW, cueKeys(FeedbackController(assessmentFeedback = true), tempoOnly).last())
+        assertEquals("Đứng lên nhanh hơn một chút.", FeedbackMessages.text(AssessmentReasons.ASCENT_TOO_SLOW))
+    }
+
+    @Test fun matchAndUnknownAreSilentAndARepIsCuedOnce() {
+        val match = report("r1", AssessmentResult.MATCH, AssessmentReasons.OK, AssessmentResult.MATCH, AssessmentReasons.OK)
+        assertEquals(listOf("${FeedbackKeys.REP_COMPLETED}:1"), cueKeys(FeedbackController(assessmentFeedback = true), match))
+        val unknown = report("r1", AssessmentResult.UNKNOWN, "x", null, "")
+        assertEquals(listOf("${FeedbackKeys.REP_COMPLETED}:1"), cueKeys(FeedbackController(assessmentFeedback = true), unknown))
+        val c = FeedbackController(assessmentFeedback = true)
+        val shallow = report("r1", AssessmentResult.DEVIATION, AssessmentReasons.TOO_SHALLOW, null, "")
+        cueKeys(c, shallow)
+        // Same repetition seen again in a later snapshot: no repeat.
+        assertTrue(c.onSnapshot(snap(LiveMessage.ACTIVE, 1).copy(lastRep = shallow), token, 9000).isEmpty())
     }
 
     @Test fun everyKeyHasNeutralText() {
