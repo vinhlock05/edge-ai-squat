@@ -12,16 +12,16 @@
 
 | Hạng mục | Trạng thái | Bằng chứng / ghi chú |
 |---|---|---|
-| Build debug, unit test, lint | PASS | 205 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi, 5 cảnh báo |
+| Build debug, unit test, lint | PASS | 217 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi |
 | Cài và mở app, preview camera, pose Full/CPU | PASS | Xiaomi 2511FPC34G, Android 16, 28/11/2026. Không có người trong khung thì hiện UNKNOWN |
 | Đưa app xuống nền rồi mở lại | PASS | 2 lần, không crash, cùng PID (bản PR #18 và PR #19) |
 | Hiệu chỉnh khi có người, đếm squat thật | NOT_RUN | Cần người tập trước camera |
 | Thiếu dữ liệu 3 mức, phục hồi không nối chu kỳ | PASS-JVM | `LiveWorkoutCoordinatorTest`, `MissingDataPolicyTest`. Chưa có bằng chứng trên điện thoại |
 | P1 live (EMA Δt, cửa sổ chất lượng, dwell, chặn tốc độ góc) | PASS-JVM | `P1EngineTest`, `P1MotionAnalyzerTest`. Chọn B0/P1 được trên app |
 | Phản hồi trung tính và âm thanh | PASS-JVM | `FeedbackControllerTest`. Có mẫu thì thêm 1 câu sửa độ sâu/nhịp mỗi lần (DV12). Chưa nghe thử khi có người tập |
-| Lịch sử phiên (file) | PASS-JVM | `SessionHistoryTest`, `TemplateHistoryTest` (v2: số đo và C1/C2 từng lần). Chưa thử trên máy với phiên có người tập |
+| Lịch sử phiên | PASS-JVM | Lưu bằng Room từ 05/12. `RecorderFeedbackTest`, `TemplateHistoryTest`, `HistoryRoomTest`: số đo, C1/C2, lời nhắc từng lần. Chưa thử trên máy với phiên có người tập |
 | C1/C2 theo mẫu cá nhân | PASS-JVM | `SquatAssessmentTest`, analyzer B0/P1, `LiveWorkoutCoordinatorTest`. Mẫu `PERSONAL` (DV12), chưa kiểm định. Không có mẫu thì vẫn UNKNOWN. Chưa chạy trên máy |
-| Room theo ERD `docs/10` | NOT_INTEGRATED | Thay bằng kho file (DV08) |
+| Room 7 bảng theo slide 22 (`docs/10`) | PASS-JVM | `HistoryRoomTest` (Robolectric, CSDL trong bộ nhớ): CASCADE khi xóa phiên, RESTRICT khi xóa mẫu/bài tập còn được dùng, UNIQUE (sessionId, ordinal), FK kết hợp chặn trỏ sang phiên khác, mẫu bất biến (trigger), phiên cũ giữ bản mẫu cũ, chép lịch sử file một lần. Schema xuất ở `android/app/schemas/`. Chưa chạy trên máy |
 | CI | NOT_RUN | Đã cắt khỏi phạm vi mốc demo |
 
 ## Thực nghiệm
