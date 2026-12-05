@@ -4,22 +4,45 @@ import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import vn.edu.se405.edgeaisquat.domain.assessment.RepMeasurement
+import vn.edu.se405.edgeaisquat.domain.contract.AssessmentEvent
+import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
 import vn.edu.se405.edgeaisquat.domain.session.LiveOutputSink
 import vn.edu.se405.edgeaisquat.domain.session.PipelineOutput
+import vn.edu.se405.edgeaisquat.domain.session.RepReport
 import vn.edu.se405.edgeaisquat.domain.session.SessionEffect
 import vn.edu.se405.edgeaisquat.domain.session.SessionSnapshot
 
 enum class RepOutcome { COMPLETED, INTERRUPTED }
 
-/** One repetition outcome. offsetMs is app-monotonic time since the session started. */
-data class RepRecord(val ordinal: Int, val outcome: RepOutcome, val offsetMs: Long, val reason: String)
+/** Stored C1 or C2 result of one repetition. */
+data class CriterionRecord(val result: AssessmentResult, val reason: String) {
+    companion object {
+        fun of(event: AssessmentEvent?) = event?.let { CriterionRecord(it.result, it.reason) }
+    }
+}
+
+/**
+ * One repetition outcome. offsetMs is app-monotonic time since the session started.
+ * [measurement] (completed reps only) is derived numbers, not keypoints; [c1]/[c2] are null
+ * when the session had no template.
+ */
+data class RepRecord(
+    val ordinal: Int,
+    val outcome: RepOutcome,
+    val offsetMs: Long,
+    val reason: String,
+    val measurement: RepMeasurement? = null,
+    val c1: CriterionRecord? = null,
+    val c2: CriterionRecord? = null,
+)
 
 /** One segment close. Reason is the SessionController end reason. */
 data class SegmentRecord(val ordinal: Int, val offsetMs: Long, val reason: String)
 
 /**
- * Minimal stored result of a session. No images, video or keypoints. C1/C2 are not stored
- * because none are assessed yet (always UNKNOWN); the record says so explicitly.
+ * Minimal stored result of a session. No images, video or keypoints. [c1c2Status] says
+ * which template (if any) C1/C2 were assessed against.
  */
 data class SessionRecord(
     val sessionId: String,
@@ -31,8 +54,17 @@ data class SessionRecord(
     val interrupted: Int,
     val reps: List<RepRecord>,
     val segments: List<SegmentRecord>,
-    val c1c2Status: String = "UNKNOWN_NO_VALIDATED_TEMPLATE",
-)
+    val c1c2Status: String = NO_TEMPLATE,
+) {
+    /** Completed repetitions that carry measurements, usable as template references. */
+    val referenceMeasurements: List<RepMeasurement>
+        get() = reps.filter { it.outcome == RepOutcome.COMPLETED }.mapNotNull { it.measurement }
+
+    companion object {
+        const val NO_TEMPLATE = "UNKNOWN_NO_VALIDATED_TEMPLATE"
+        fun personalTemplate(templateId: String) = "PERSONAL_TEMPLATE:$templateId"
+    }
+}
 
 /**
  * C04: collects effects in order from the ordered pipeline (as a LiveOutputSink) and builds
@@ -45,11 +77,17 @@ class SessionHistoryRecorder(
     private val configStatus: String,
     private val startedWallMs: Long,
     private val startedMonoMs: Long,
+    private val c1c2Status: String = SessionRecord.NO_TEMPLATE,
     private val nowMonoMs: () -> Long,
 ) : LiveOutputSink {
     private val reps = mutableListOf<RepRecord>()
+    private val pending = HashMap<String, RepReport>()
     private val segments = mutableListOf<SegmentRecord>()
     private var finished = false
+
+    override fun onRepetition(report: RepReport) {
+        if (!finished) pending[report.repetitionId] = report
+    }
 
     override fun deliver(outputs: List<PipelineOutput>, snapshot: SessionSnapshot) {
         if (finished) return
@@ -57,7 +95,11 @@ class SessionHistoryRecorder(
         for (output in outputs) {
             val effect = (output as? PipelineOutput.Effect)?.effect ?: continue
             when (effect) {
-                is SessionEffect.RepetitionCompleted -> reps += RepRecord(reps.size + 1, RepOutcome.COMPLETED, offset, "")
+                is SessionEffect.RepetitionCompleted -> {
+                    val report = pending.remove(effect.repetitionId)
+                    reps += RepRecord(reps.size + 1, RepOutcome.COMPLETED, offset, "", report?.measurement,
+                        CriterionRecord.of(report?.depth), CriterionRecord.of(report?.tempo))
+                }
                 is SessionEffect.RepetitionInterrupted -> reps += RepRecord(reps.size + 1, RepOutcome.INTERRUPTED, offset, effect.reason.name)
                 is SessionEffect.SegmentClosed -> segments += SegmentRecord(segments.size + 1, offset, effect.reason.name)
             }
@@ -79,7 +121,7 @@ class SessionHistoryRecorder(
         return SessionRecord(
             sessionId, methodId, configStatus, startedWallMs, (nowMonoMs() - startedMonoMs).coerceAtLeast(0),
             reps.count { it.outcome == RepOutcome.COMPLETED }, reps.count { it.outcome == RepOutcome.INTERRUPTED },
-            reps.toList(), segments.toList(),
+            reps.toList(), segments.toList(), c1c2Status,
         )
     }
 }
@@ -116,23 +158,42 @@ class SessionHistoryStore(private val directory: File) {
     }
 
     companion object {
-        private const val VERSION = "session-history-v1"
+        private const val VERSION = "session-history-v2"
+        /** v1 files (no measurements, no C1/C2) are still readable. */
+        private const val VERSION_V1 = "session-history-v1"
+        private const val NONE = "-"
+
+        private fun criterion(c: CriterionRecord?) = c?.let { "${it.result}/${it.reason}" } ?: NONE
+        private fun criterion(text: String): CriterionRecord? =
+            if (text == NONE) null else CriterionRecord(AssessmentResult.valueOf(text.substringBefore('/')), text.substringAfter('/'))
+
+        private fun repFields(r: RepRecord): List<Any> {
+            val m = r.measurement
+            return listOf("rep", r.ordinal, r.outcome, r.offsetMs, r.reason, m?.repetitionId ?: NONE,
+                m?.minKneeDeg ?: NONE, m?.descentMs ?: NONE, m?.ascentMs ?: NONE, criterion(r.c1), criterion(r.c2))
+        }
+
+        private fun decodeRep(f: List<String>): RepRecord {
+            val base = RepRecord(f[1].toInt(), RepOutcome.valueOf(f[2]), f[3].toLong(), f.getOrElse(4) { "" })
+            if (f.size < 11) return base
+            val measurement = if (f[5] == NONE) null else RepMeasurement(f[5], f[6].toDouble(), f[7].toLong(), f[8].toLong())
+            return base.copy(measurement = measurement, c1 = criterion(f[9]), c2 = criterion(f[10]))
+        }
 
         private fun clean(value: String) = value.replace('\t', ' ').replace('\n', ' ')
 
         fun encode(r: SessionRecord): String = buildString {
             appendLine(listOf(VERSION, r.sessionId, r.methodId, r.configStatus, r.startedWallMs, r.durationMs,
                 r.completed, r.interrupted, r.c1c2Status).joinToString("\t") { clean(it.toString()) })
-            r.reps.forEach { appendLine(listOf("rep", it.ordinal, it.outcome, it.offsetMs, it.reason).joinToString("\t") { v -> clean(v.toString()) }) }
+            r.reps.forEach { appendLine(repFields(it).joinToString("\t") { v -> clean(v.toString()) }) }
             r.segments.forEach { appendLine(listOf("segment", it.ordinal, it.offsetMs, it.reason).joinToString("\t") { v -> clean(v.toString()) }) }
         }
 
         fun decode(text: String): SessionRecord {
             val lines = text.lines().filter { it.isNotBlank() }
             val h = lines.first().split('\t')
-            require(h.size == 9 && h[0] == VERSION) { "unknown history format" }
-            val reps = lines.drop(1).map { it.split('\t') }.filter { it[0] == "rep" }
-                .map { RepRecord(it[1].toInt(), RepOutcome.valueOf(it[2]), it[3].toLong(), it.getOrElse(4) { "" }) }
+            require(h.size == 9 && (h[0] == VERSION || h[0] == VERSION_V1)) { "unknown history format" }
+            val reps = lines.drop(1).map { it.split('\t') }.filter { it[0] == "rep" }.map(::decodeRep)
             val segments = lines.drop(1).map { it.split('\t') }.filter { it[0] == "segment" }
                 .map { SegmentRecord(it[1].toInt(), it[2].toLong(), it.getOrElse(3) { "" }) }
             return SessionRecord(h[1], h[2], h[3], h[4].toLong(), h[5].toLong(), h[6].toInt(), h[7].toInt(), reps, segments, h[8])
