@@ -4,9 +4,13 @@ import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import vn.edu.se405.edgeaisquat.domain.assessment.Criteria
 import vn.edu.se405.edgeaisquat.domain.assessment.RepMeasurement
+import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentEvent
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
+import vn.edu.se405.edgeaisquat.domain.contract.FeedbackCommand
+import vn.edu.se405.edgeaisquat.domain.contract.PlaybackStatus
 import vn.edu.se405.edgeaisquat.domain.session.LiveOutputSink
 import vn.edu.se405.edgeaisquat.domain.session.PipelineOutput
 import vn.edu.se405.edgeaisquat.domain.session.RepReport
@@ -25,7 +29,8 @@ data class CriterionRecord(val result: AssessmentResult, val reason: String) {
 /**
  * One repetition outcome. offsetMs is app-monotonic time since the session started.
  * [measurement] (completed reps only) is derived numbers, not keypoints; [c1]/[c2] are null
- * when the session had no template.
+ * when the session had no template. [segmentOrdinal] is the analysis segment the repetition
+ * belongs to (1-based); 0 means unknown (records from the old file format).
  */
 data class RepRecord(
     val ordinal: Int,
@@ -35,14 +40,33 @@ data class RepRecord(
     val measurement: RepMeasurement? = null,
     val c1: CriterionRecord? = null,
     val c2: CriterionRecord? = null,
+    val segmentOrdinal: Int = 0,
 )
 
 /** One segment close. Reason is the SessionController end reason. */
 data class SegmentRecord(val ordinal: Int, val offsetMs: Long, val reason: String)
 
 /**
+ * One feedback command the session asked to play. [playbackStatus] is a PlaybackStatus name:
+ * PENDING until the player reported back, then PLAYED (audio API called) or CANCELLED.
+ * [repOrdinal]/[criterionId] link a corrective cue to the C1/C2 assessment it came from;
+ * status prompts (tracking lost, paused, counts) have no assessment.
+ */
+data class FeedbackRecord(
+    val eventId: String,
+    val messageKey: String,
+    val requestedOffsetMs: Long,
+    val playbackStatus: String = PlaybackStatus.PENDING.name,
+    val startedOffsetMs: Long? = null,
+    val repOrdinal: Int? = null,
+    val criterionId: String? = null,
+)
+
+/**
  * Minimal stored result of a session. No images, video or keypoints. [c1c2Status] says
- * which template (if any) C1/C2 were assessed against.
+ * which template (if any) C1/C2 were assessed against; [templateVersionId] is that stored
+ * template version, and [template] its content when read back from storage, so an old
+ * session keeps showing the version it was assessed with after the active template changes.
  */
 data class SessionRecord(
     val sessionId: String,
@@ -55,6 +79,11 @@ data class SessionRecord(
     val reps: List<RepRecord>,
     val segments: List<SegmentRecord>,
     val c1c2Status: String = NO_TEMPLATE,
+    val templateVersionId: String? = null,
+    val finished: Boolean = true,
+    val feedback: List<FeedbackRecord> = emptyList(),
+    val segmentStarts: Map<Int, Long> = emptyMap(),
+    val template: SquatTemplate? = null,
 ) {
     /** Completed repetitions that carry measurements, usable as template references. */
     val referenceMeasurements: List<RepMeasurement>
@@ -78,12 +107,25 @@ class SessionHistoryRecorder(
     private val startedWallMs: Long,
     private val startedMonoMs: Long,
     private val c1c2Status: String = SessionRecord.NO_TEMPLATE,
+    private val templateVersionId: String? = null,
     private val nowMonoMs: () -> Long,
 ) : LiveOutputSink {
     private val reps = mutableListOf<RepRecord>()
     private val pending = HashMap<String, RepReport>()
     private val segments = mutableListOf<SegmentRecord>()
+    private val feedback = mutableListOf<FeedbackRecord>()
+    /** Session segment id -> 1-based ordinal, in the order segments were first seen. */
+    private val segmentOrdinals = LinkedHashMap<String, Int>()
+    private val segmentStarts = LinkedHashMap<Int, Long>()
+    /** Pipeline repetition id -> stored ordinal, to link feedback to its repetition. */
+    private val repOrdinals = HashMap<String, Int>()
     private var finished = false
+
+    private fun offset() = (nowMonoMs() - startedMonoMs).coerceAtLeast(0)
+
+    private fun segmentOrdinal(segmentId: String, offset: Long): Int = segmentOrdinals.getOrPut(segmentId) {
+        (segmentOrdinals.size + 1).also { segmentStarts[it] = offset }
+    }
 
     override fun onRepetition(report: RepReport) {
         if (!finished) pending[report.repetitionId] = report
@@ -91,19 +133,57 @@ class SessionHistoryRecorder(
 
     override fun deliver(outputs: List<PipelineOutput>, snapshot: SessionSnapshot) {
         if (finished) return
-        val offset = (nowMonoMs() - startedMonoMs).coerceAtLeast(0)
+        val offset = offset()
+        snapshot.segmentId?.let { segmentOrdinal(it, offset) }
         for (output in outputs) {
             val effect = (output as? PipelineOutput.Effect)?.effect ?: continue
             when (effect) {
                 is SessionEffect.RepetitionCompleted -> {
                     val report = pending.remove(effect.repetitionId)
-                    reps += RepRecord(reps.size + 1, RepOutcome.COMPLETED, offset, "", report?.measurement,
-                        CriterionRecord.of(report?.depth), CriterionRecord.of(report?.tempo))
+                    val ordinal = reps.size + 1
+                    repOrdinals[effect.repetitionId] = ordinal
+                    reps += RepRecord(ordinal, RepOutcome.COMPLETED, offset, "", report?.measurement,
+                        CriterionRecord.of(report?.depth), CriterionRecord.of(report?.tempo),
+                        segmentOrdinal(effect.segmentId, offset))
                 }
-                is SessionEffect.RepetitionInterrupted -> reps += RepRecord(reps.size + 1, RepOutcome.INTERRUPTED, offset, effect.reason.name)
-                is SessionEffect.SegmentClosed -> segments += SegmentRecord(segments.size + 1, offset, effect.reason.name)
+                is SessionEffect.RepetitionInterrupted -> reps += RepRecord(reps.size + 1, RepOutcome.INTERRUPTED, offset,
+                    effect.reason.name, segmentOrdinal = segmentOrdinal(effect.segmentId, offset))
+                is SessionEffect.SegmentClosed ->
+                    segments += SegmentRecord(segmentOrdinal(effect.segmentId, offset), offset, effect.reason.name)
             }
         }
+    }
+
+    /**
+     * Records feedback commands as they are issued (same worker, after [deliver]). A command
+     * whose key is the DEVIATION reason of [lastRep]'s C1 (else C2) is linked to it.
+     */
+    fun onFeedbackRequested(commands: List<FeedbackCommand>, lastRep: RepReport?) {
+        if (finished || commands.isEmpty()) return
+        val offset = offset()
+        val repOrdinal = lastRep?.let { repOrdinals[it.repetitionId] }
+        fun AssessmentEvent?.deviationReason() = this?.takeIf { it.result == AssessmentResult.DEVIATION }?.reason
+        for (command in commands) {
+            val criterion = when {
+                repOrdinal == null -> null
+                lastRep.depth.deviationReason() == command.messageKey -> Criteria.DEPTH
+                lastRep.tempo.deviationReason() == command.messageKey -> Criteria.TEMPO
+                else -> null
+            }
+            feedback += FeedbackRecord(command.eventId, command.messageKey, offset,
+                repOrdinal = repOrdinal.takeIf { criterion != null }, criterionId = criterion)
+        }
+    }
+
+    /** Player result for one command: [played] means the audio API was called. */
+    fun onPlayback(eventId: String, played: Boolean) {
+        if (finished) return
+        val index = feedback.indexOfFirst { it.eventId == eventId }
+        if (index < 0) return
+        feedback[index] = feedback[index].copy(
+            playbackStatus = (if (played) PlaybackStatus.PLAYED else PlaybackStatus.CANCELLED).name,
+            startedOffsetMs = if (played) offset() else null,
+        )
     }
 
     /** True once any repetition (completed or interrupted) was recorded. */
@@ -113,23 +193,23 @@ class SessionHistoryRecorder(
     fun finish(): SessionRecord? {
         if (finished) return null
         finished = true
-        return current()
+        return build(done = true)
     }
 
     /** Record so far, e.g. to save when the app goes to background; saving again replaces it. */
-    fun current(): SessionRecord {
-        return SessionRecord(
-            sessionId, methodId, configStatus, startedWallMs, (nowMonoMs() - startedMonoMs).coerceAtLeast(0),
-            reps.count { it.outcome == RepOutcome.COMPLETED }, reps.count { it.outcome == RepOutcome.INTERRUPTED },
-            reps.toList(), segments.toList(), c1c2Status,
-        )
-    }
+    fun current(): SessionRecord = build(done = finished)
+
+    private fun build(done: Boolean) = SessionRecord(
+        sessionId, methodId, configStatus, startedWallMs, offset(),
+        reps.count { it.outcome == RepOutcome.COMPLETED }, reps.count { it.outcome == RepOutcome.INTERRUPTED },
+        reps.toList(), segments.toList(), c1c2Status, templateVersionId, done, feedback.toList(), segmentStarts.toMap(),
+    )
 }
 
 /**
- * File store: one tab-separated file per session in [directory]. Writes go to a temp file
- * and are renamed, so a crash never leaves a half-written record; saving the same session
- * again replaces it (idempotent). Deviation from the Room design: see DESIGN_DEVIATIONS.
+ * Legacy file store (before Room): one tab-separated file per session in [directory]. The
+ * app now stores history in Room (history.room) and only reads these files once to import
+ * them; the codec is kept for that import and its tests.
  */
 class SessionHistoryStore(private val directory: File) {
     private val idPattern = Regex("[A-Za-z0-9_-]{1,80}")

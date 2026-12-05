@@ -76,7 +76,7 @@ import vn.edu.se405.edgeaisquat.domain.session.LiveSnapshot
 import vn.edu.se405.edgeaisquat.feedback.FeedbackController
 import vn.edu.se405.edgeaisquat.feedback.FeedbackPlayer
 import vn.edu.se405.edgeaisquat.history.SessionHistoryRecorder
-import vn.edu.se405.edgeaisquat.history.SessionHistoryStore
+import vn.edu.se405.edgeaisquat.history.room.HistoryRepository
 import vn.edu.se405.edgeaisquat.history.SessionRecord
 import vn.edu.se405.edgeaisquat.history.TemplateStore
 import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
@@ -160,29 +160,38 @@ private fun CameraScreen(activity: ComponentActivity) {
     // Changing the method or finishing starts a new session (new coordinator and segment).
     var method by rememberSaveable { mutableStateOf(AnalysisMethod.B0) }
     var sessionNonce by remember { mutableStateOf(0) }
-    val historyStore = remember { SessionHistoryStore(java.io.File(context.filesDir, "history")) }
+    // C04: history and C1/C2 templates live in Room (seven tables, see history.room).
+    val repository = remember { HistoryRepository.open(context) }
     var historyRecords by remember { mutableStateOf(emptyList<vn.edu.se405.edgeaisquat.history.SessionRecord>()) }
     var historyError by remember { mutableStateOf<String?>(null) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     // C1/C2 personal template (derived numbers only). Changing it starts a new session, so
     // it can only change while no repetition is open (same guard as switching method).
-    val templateStore = remember { TemplateStore(java.io.File(context.filesDir, "c1c2/template.tsv")) }
     var activeTemplate by remember { mutableStateOf<SquatTemplate?>(null) }
     val scope = rememberCoroutineScope()
-    // Read history and template files off the main thread.
-    LaunchedEffect(historyStore) {
-        historyRecords = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { historyStore.list() }
-        activeTemplate = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { templateStore.load() }
+    // Off the main thread: import the old file history once, then read history and template.
+    LaunchedEffect(repository) {
+        try {
+            val (records, template) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                repository.importLegacyOnce(java.io.File(context.filesDir, "history"),
+                    java.io.File(context.filesDir, "c1c2/template.tsv"), java.io.File(context.filesDir, "room-import.done"))
+                repository.listSessions() to repository.activeTemplate()
+            }
+            historyRecords = records
+            activeTemplate = template
+        } catch (e: RuntimeException) {
+            historyError = "Không đọc được lịch sử phiên (${e.javaClass.simpleName})."
+        } catch (e: java.io.IOException) {
+            historyError = "Không đọc được lịch sử phiên (${e.javaClass.simpleName})."
+        }
     }
     fun changeTemplate(next: SquatTemplate?) {
         scope.launch {
             try {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    if (next == null) templateStore.clear() else templateStore.save(next)
-                }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repository.setActiveTemplate(next) }
                 activeTemplate = next
                 historyError = null
-            } catch (e: java.io.IOException) {
+            } catch (e: RuntimeException) {
                 historyError = "Không lưu được mẫu (${e.javaClass.simpleName})."
             }
         }
@@ -248,7 +257,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             val template = activeTemplate
             val c1c2Status = template?.let { SessionRecord.personalTemplate(it.templateId) } ?: SessionRecord.NO_TEMPLATE
             val recorder = SessionHistoryRecorder(sessionId, methodId, "${DemoConfigs.STATUS} · pose ${poseModel.label}",
-                System.currentTimeMillis(), SystemClock.elapsedRealtime(), c1c2Status) { SystemClock.elapsedRealtime() }
+                System.currentTimeMillis(), SystemClock.elapsedRealtime(), c1c2Status, template?.templateId) { SystemClock.elapsedRealtime() }
             val coordinator = DemoConfigs.coordinator(session, method, recorder, template)
             // Corrective cues only when there is a template to compare against.
             val feedback = FeedbackController(assessmentFeedback = template != null)
@@ -259,13 +268,17 @@ private fun CameraScreen(activity: ComponentActivity) {
             val workerBusy = AtomicBoolean(false)
             fun publish(snapshot: LiveSnapshot) {
                 val commands = feedback.onSnapshot(snapshot, coordinator.currentToken(), SystemClock.elapsedRealtime())
+                recorder.onFeedbackRequested(commands, snapshot.lastRep)
                 activity.runOnUiThread {
                     if (active.get()) {
                         liveSnapshot = snapshot
                         // No audio while the app is in the background.
-                        if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            commands.forEach { player.play(it) }
-                        }
+                        val foreground = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                        val played = commands.map { it.eventId to (foreground && player.play(it)) }
+                        // The recorder is worker-only: report playback results back on the worker.
+                        if (played.isNotEmpty()) try {
+                            workoutWorker.execute { played.forEach { (id, ok) -> recorder.onPlayback(id, ok) } }
+                        } catch (_: java.util.concurrent.RejectedExecutionException) { }
                     }
                 }
             }
@@ -279,16 +292,14 @@ private fun CameraScreen(activity: ComponentActivity) {
                     }
                 } catch (_: java.util.concurrent.RejectedExecutionException) { }
             }
-            /** Worker only. Saves when something happened; saving again replaces the file. */
+            /** Worker only. Saves when something happened; saving again replaces the session's rows. */
             fun saveHistory(final: Boolean) {
                 val record = if (final) recorder.finish() else recorder.current()
                 if (record == null || !recorder.hasActivity) return
                 try {
-                    historyStore.save(record)
-                    val listed = historyStore.list()
+                    repository.saveSession(record)
+                    val listed = repository.listSessions()
                     activity.runOnUiThread { historyRecords = listed; historyError = null }
-                } catch (e: java.io.IOException) {
-                    activity.runOnUiThread { historyError = "Không lưu được lịch sử phiên (${e.javaClass.simpleName})." }
                 } catch (e: RuntimeException) {
                     activity.runOnUiThread { historyError = "Không lưu được lịch sử phiên (${e.javaClass.simpleName})." }
                 }
