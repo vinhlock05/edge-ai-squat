@@ -33,6 +33,8 @@ class PoseEngine(
     private val session: SessionController,
     private val onResult: (PoseObservation, OrientedFrame) -> Unit,
     private val onError: (String, SessionToken, Long) -> Unit,
+    /** Which bundle to run; Full and Lite share everything else (CPU, VIDEO, 1 pose). */
+    private val model: PoseModel = PoseModel.FULL,
 ) : AutoCloseable {
     companion object {
         // Multiple Activity instances may overlap during rotation; do not allow
@@ -102,7 +104,7 @@ class PoseEngine(
                     val engine = landmarker ?: try {
                         // Each task gets its own buffer. Reusing setModelAssetPath while
                         // another task is live can truncate the shared MediaPipe cache.
-                        val bytes = context.assets.open("pose_landmarker_full.task").use { it.readBytes() }
+                        val bytes = context.assets.open(model.assetName).use { it.readBytes() }
                         val buffer = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
                         modelBuffer = buffer
                         val base = BaseOptions.builder()
@@ -120,7 +122,7 @@ class PoseEngine(
                         initializationFailed = true
                         frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.ERROR)
                         if (!closed.get() && session.accepts(token)) {
-                            onError("Không khởi tạo được pose Full/CPU: ${error.message ?: error.javaClass.simpleName}", token, frame.lifecycleEpoch)
+                            onError("Không khởi tạo được pose ${model.label}/CPU: ${error.message ?: error.javaClass.simpleName}", token, frame.lifecycleEpoch)
                         }
                         return@execute
                     }

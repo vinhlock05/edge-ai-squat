@@ -7,9 +7,10 @@ import android.util.Log
 import java.util.UUID
 import java.util.concurrent.Executors
 import vn.edu.se405.edgeaisquat.BuildConfig
+import vn.edu.se405.edgeaisquat.pose.PoseModel
 
 /** Enabled only by a deliberate debug build property; normal builds never construct this. */
-class AndroidTraceRun(context: Context) : AutoCloseable {
+class AndroidTraceRun(context: Context, private val model: PoseModel = PoseModel.FULL) : AutoCloseable {
     private val app = context.applicationContext
     private val gate = Any()
     private val executor = Executors.newSingleThreadExecutor()
@@ -21,9 +22,8 @@ class AndroidTraceRun(context: Context) : AutoCloseable {
             try {
                 // Hashes a separate asset read. This alone does not prove the exact bytes
                 // consumed by a concurrently created MediaPipe instance.
-                val model = VerifiedModel.read(app.assets.open("pose_landmarker_full.task"),
-                    "4eaa5eb7a98365221087693fcc286334cf0858e2eb6e15b506aa4a7ecdcec4ad")
-                val metadata = TraceRunMetadata(BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, "Full", "CPU", model)
+                val verified = VerifiedModel.read(app.assets.open(model.assetName), model.sha256)
+                val metadata = TraceRunMetadata(BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT, model.label, "CPU", verified)
                 val id = UUID.randomUUID().toString()
                 val writer = CsvTraceWriter.open(app.filesDir.toPath().resolve("pose-traces"), id, metadata)
                 val recorder = AsyncTraceRecorder(writer, 1024)
