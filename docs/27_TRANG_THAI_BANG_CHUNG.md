@@ -46,14 +46,17 @@
 
 ## Đối chiếu hash commit (sửa committer 05/12/2026)
 
-Ngày 05/12/2026 nhóm sửa **committer** của các commit do Bảo Ngọc và Khánh Ngọc làm author trong stack PR #20–#33, cho trùng với author.
-Nội dung file, author và ngày giờ không đổi, nhưng hash commit đổi. Run id và manifest đã ghi trước ngày này vẫn mang hash cũ. Bảng dưới đối chiếu các hash được nhắc trong docs:
+Ngày 05/12/2026 nhóm sửa **committer** của mọi commit do Bảo Ngọc và Khánh Ngọc làm author cho trùng với author. Việc sửa làm hai bước: trước trên stack PR #20–#34, sau đó trên `main` (PR #1–#19) cùng toàn bộ stack.
+Nội dung file, author và ngày giờ không đổi, nhưng hash commit đổi. Merge commit do GitHub tạo giữ committer `GitHub`.
+Run id và manifest ghi trước ngày này vẫn mang hash gốc. Bảng dưới đối chiếu các hash được nhắc trong docs:
 
-| Hash cũ (trong run id, manifest, docs) | Hash mới |
+| Hash gốc (trong run id, manifest, docs) | Hash hiện tại |
 |---|---|
-| `56d1636` | `ced51f7` |
-| `7321a7d` | `d4153e3` |
-| `0bb90c4` | `aeab695` |
-| `58adda2` | `610ce3a` |
+| `2825289` | `1980859` |
+| `56d1636` | `7575928` |
+| `7321a7d` | `9b23f18` |
+| `0bb90c4` | `fb99914` |
+| `58adda2` | `7667f63` |
 
-Mỗi cặp có **cùng cây file** (`git rev-parse <hash>^{tree}` trùng nhau), nên chạy lại trên hash mới cho cùng code. Commit `2825289` trên main không đổi.
+Mỗi cặp có **cùng cây file** (`git rev-parse <hash>^{tree}` trùng nhau), nên chạy lại trên hash hiện tại cho cùng code.
+Các hash trung gian của bước đầu (`ced51f7`, `d4153e3`, `aeab695`, `610ce3a`) không còn dùng.
