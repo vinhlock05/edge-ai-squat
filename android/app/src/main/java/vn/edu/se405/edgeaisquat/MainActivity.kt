@@ -69,15 +69,14 @@ import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
 import vn.edu.se405.edgeaisquat.domain.session.SessionController
 import vn.edu.se405.edgeaisquat.domain.session.SessionState
-import vn.edu.se405.edgeaisquat.domain.session.BaselineMotionAnalyzer
+import vn.edu.se405.edgeaisquat.domain.session.AnalysisMethod
+import vn.edu.se405.edgeaisquat.domain.session.DemoConfigs
 import vn.edu.se405.edgeaisquat.domain.session.LiveSnapshot
-import vn.edu.se405.edgeaisquat.domain.session.LiveWorkoutCoordinator
-import vn.edu.se405.edgeaisquat.domain.session.MissingDataConfig
-import vn.edu.se405.edgeaisquat.domain.baseline.BaselineConfig
-import vn.edu.se405.edgeaisquat.domain.feature.FeatureQualityConfig
-import vn.edu.se405.edgeaisquat.domain.feature.FeatureExtractor
-import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
-import vn.edu.se405.edgeaisquat.domain.feature.StandingCalibration
+import vn.edu.se405.edgeaisquat.feedback.FeedbackController
+import vn.edu.se405.edgeaisquat.feedback.FeedbackPlayer
+import vn.edu.se405.edgeaisquat.history.SessionHistoryRecorder
+import vn.edu.se405.edgeaisquat.history.SessionHistoryStore
+import vn.edu.se405.edgeaisquat.ui.history.HistorySection
 import vn.edu.se405.edgeaisquat.ui.session.liveStatusText
 import vn.edu.se405.edgeaisquat.ui.session.phaseText
 import vn.edu.se405.edgeaisquat.pose.PoseEngine
@@ -146,6 +145,18 @@ private fun CameraScreen(activity: ComponentActivity) {
     var liveSnapshot by remember { mutableStateOf<LiveSnapshot?>(null) }
     var startWorkout by remember { mutableStateOf<(() -> Unit)?>(null) }
     var stopWorkout by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var finishWorkout by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // Changing the method or finishing starts a new session (new coordinator and segment).
+    var method by rememberSaveable { mutableStateOf(AnalysisMethod.B0) }
+    var sessionNonce by remember { mutableStateOf(0) }
+    val historyStore = remember { SessionHistoryStore(java.io.File(context.filesDir, "history")) }
+    var historyRecords by remember { mutableStateOf(emptyList<vn.edu.se405.edgeaisquat.history.SessionRecord>()) }
+    var historyError by remember { mutableStateOf<String?>(null) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    // Read history files off the main thread.
+    LaunchedEffect(historyStore) {
+        historyRecords = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { historyStore.list() }
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
 
     // Do not leave old landmarks on a moving preview when pose stops arriving.
@@ -186,7 +197,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         onDispose { activity.lifecycle.removeObserver(observer) }
     }
 
-    DisposableEffect(previewView, granted) {
+    DisposableEffect(previewView, granted, method, sessionNonce) {
         val view = previewView
         if (view == null || !granted) {
             onDispose { }
@@ -195,30 +206,69 @@ private fun CameraScreen(activity: ComponentActivity) {
             val updatePending = AtomicBoolean(false)
             val active = AtomicBoolean(true)
             val lastSkeletonUpdate = AtomicLong(0)
-            val session = SessionController(UUID.randomUUID().toString())
-            val quality = FeatureQualityConfig(minVisibility = .5f, minPresence = null, minVectorLengthPx = 1.0)
-            val side = ObservedSide.LEFT
-            // Demo configuration (NOT_LOCKED): chosen for the live demo, not on development data.
-            val b0Config = BaselineConfig("demo-b0-v1", .35, 160.0, 145.0, 12.0, 20.0, 700)
-            val missingData = MissingDataConfig(maxTolerableGapMs = 400)
-            val coordinator = LiveWorkoutCoordinator(
-                session,
-                // Calibrate only on frames that already look like standing for B0.
-                StandingCalibration(FeatureExtractor(quality), side, minStandingKneeDeg = b0Config.standingEnterDeg),
-                { refs -> BaselineMotionAnalyzer(b0Config, quality, side, refs, missingData) },
-            )
-            // All coordinator calls run on this single worker. Poses are dropped while it is
-            // busy (at most one pending); commands are always queued.
+            // A new session never shows the previous session's counts or buttons.
+            liveSnapshot = null
+            val sessionId = UUID.randomUUID().toString()
+            val session = SessionController(sessionId)
+            // Demo configuration (NOT_LOCKED) shared with offline replay: DemoConfigs.
+            val methodId = when (method) {
+                AnalysisMethod.B0 -> "B0:${DemoConfigs.b0.configId}"
+                AnalysisMethod.P1 -> "P1:${DemoConfigs.p1.configId}"
+            }
+            val recorder = SessionHistoryRecorder(sessionId, methodId, DemoConfigs.STATUS,
+                System.currentTimeMillis(), SystemClock.elapsedRealtime()) { SystemClock.elapsedRealtime() }
+            val coordinator = DemoConfigs.coordinator(session, method, recorder)
+            val feedback = FeedbackController()
+            val player = FeedbackPlayer(context) { session.accepts(it) }
+            // All coordinator, feedback and recorder calls run on this single worker. Poses are
+            // dropped while it is busy (at most one pending); commands are always queued.
             val workoutWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
             val workerBusy = AtomicBoolean(false)
-            fun publish(snapshot: LiveSnapshot) = activity.runOnUiThread { if (active.get()) liveSnapshot = snapshot }
+            fun publish(snapshot: LiveSnapshot) {
+                val commands = feedback.onSnapshot(snapshot, coordinator.currentToken(), SystemClock.elapsedRealtime())
+                activity.runOnUiThread {
+                    if (active.get()) {
+                        liveSnapshot = snapshot
+                        // No audio while the app is in the background.
+                        if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            commands.forEach { player.play(it) }
+                        }
+                    }
+                }
+            }
             fun command(block: () -> LiveSnapshot) {
-                if (!workoutWorker.isShutdown) workoutWorker.execute { publish(block()) }
+                try {
+                    workoutWorker.execute {
+                        // An exception here must not kill the worker thread (and the app).
+                        try { publish(block()) } catch (e: RuntimeException) {
+                            activity.runOnUiThread { error = "Lỗi điều phối phiên: ${e.javaClass.simpleName}" }
+                        }
+                    }
+                } catch (_: java.util.concurrent.RejectedExecutionException) { }
+            }
+            /** Worker only. Saves when something happened; saving again replaces the file. */
+            fun saveHistory(final: Boolean) {
+                val record = if (final) recorder.finish() else recorder.current()
+                if (record == null || !recorder.hasActivity) return
+                try {
+                    historyStore.save(record)
+                    val listed = historyStore.list()
+                    activity.runOnUiThread { historyRecords = listed; historyError = null }
+                } catch (e: java.io.IOException) {
+                    activity.runOnUiThread { historyError = "Không lưu được lịch sử phiên (${e.javaClass.simpleName})." }
+                } catch (e: RuntimeException) {
+                    activity.runOnUiThread { historyError = "Không lưu được lịch sử phiên (${e.javaClass.simpleName})." }
+                }
             }
             startWorkout = { command { coordinator.start() } }
             stopWorkout = { command { coordinator.stop() } }
+            finishWorkout = {
+                command { coordinator.finish().also { saveHistory(final = true) } }
+                // A fresh session is created by re-running this effect.
+                activity.runOnUiThread { sessionNonce++ }
+            }
             val sessionObserver = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) command { coordinator.pause() }
+                if (event == Lifecycle.Event.ON_STOP) command { coordinator.pause().also { saveHistory(final = false) } }
                 if (event == Lifecycle.Event.ON_START) command { coordinator.resume() }
             }
             activity.lifecycle.addObserver(sessionObserver)
@@ -345,8 +395,12 @@ private fun CameraScreen(activity: ComponentActivity) {
                 adapter.close()
                 poseEngine.close()
                 // FINISH runs after any queued work, on the coordinator's own thread.
-                try { workoutWorker.execute { coordinator.finish() } } catch (_: java.util.concurrent.RejectedExecutionException) { }
+                try {
+                    workoutWorker.execute { coordinator.finish(); saveHistory(final = true) }
+                } catch (_: java.util.concurrent.RejectedExecutionException) { }
                 workoutWorker.shutdown()
+                player.close()
+                finishWorkout = null
                 startWorkout = null
                 stopWorkout = null
             }
@@ -437,6 +491,22 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
                 if (liveSnapshot?.canStart == true) Button(onClick = { startWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Bắt đầu tập") }
                 if (liveSnapshot?.state == SessionState.ACTIVE) OutlinedButton(onClick = { stopWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Dừng tập") }
+                val live = liveSnapshot
+                if (live != null && live.completedRepetitions + live.interruptedRepetitions > 0) {
+                    OutlinedButton(onClick = { finishWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Kết thúc phiên và lưu") }
+                }
+                if (live?.state != SessionState.ACTIVE) {
+                    // Switching method starts a new session; both use the same pose and thresholds.
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AnalysisMethod.entries.forEach { m ->
+                            if (m == method) Button(onClick = {}, modifier = Modifier.weight(1f)) { Text("Phương pháp $m") }
+                            else OutlinedButton(onClick = { method = m }, modifier = Modifier.weight(1f)) { Text("Đổi sang $m") }
+                        }
+                    }
+                }
+                TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Ẩn lịch sử" else "Xem lịch sử phiên") }
+                historyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (showHistory) HistorySection(historyRecords)
                 if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive) {
                     TextButton(onClick = { traceRun?.close(); traceActive = false }) {
                         Text("Dừng ghi kiểm thử")
