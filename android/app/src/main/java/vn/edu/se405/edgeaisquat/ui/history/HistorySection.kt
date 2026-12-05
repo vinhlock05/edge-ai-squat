@@ -26,6 +26,7 @@ import vn.edu.se405.edgeaisquat.domain.assessment.AssessmentReasons
 import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
 import vn.edu.se405.edgeaisquat.domain.assessment.TemplateBuilder
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
+import vn.edu.se405.edgeaisquat.domain.contract.PlaybackStatus
 import vn.edu.se405.edgeaisquat.history.CriterionRecord
 import vn.edu.se405.edgeaisquat.history.RepOutcome
 import vn.edu.se405.edgeaisquat.history.RepRecord
@@ -75,6 +76,16 @@ object HistoryText {
     fun template(t: SquatTemplate): String =
         "Mẫu cá nhân (${t.referenceRepetitions} lần): gối ≤ ${t.maxBottomKneeDeg.toInt()}° · " +
             "xuống ${seconds(t.descentMs.first)}–${seconds(t.descentMs.last)} · lên ${seconds(t.ascentMs.first)}–${seconds(t.ascentMs.last)}"
+
+    /** The template version this session was assessed with, even if the active one changed since. */
+    fun assessedWith(r: SessionRecord): String = when {
+        r.template != null -> "Chấm theo ${template(r.template).replaceFirstChar { it.lowercase() }}"
+        r.c1c2Status == SessionRecord.NO_TEMPLATE -> "Không có mẫu: C1/C2 là UNKNOWN"
+        else -> "C1/C2: ${r.c1c2Status}"
+    }
+
+    fun feedbackSummary(r: SessionRecord): String? = if (r.feedback.isEmpty()) null else
+        "${r.feedback.size} lời nhắc · ${r.feedback.count { it.playbackStatus == PlaybackStatus.PLAYED.name }} đã phát"
 }
 
 /**
@@ -109,7 +120,9 @@ fun HistorySection(
                     Text(dateFormat.format(Date(r.startedWallMs)), fontWeight = FontWeight.SemiBold)
                     Text(HistoryText.summary(r), style = MaterialTheme.typography.bodyMedium)
                     if (expanded == r.sessionId) {
-                        Text("Cấu hình ${r.configStatus} · C1/C2: ${r.c1c2Status}", style = MaterialTheme.typography.bodySmall)
+                        Text("Cấu hình ${r.configStatus}", style = MaterialTheme.typography.bodySmall)
+                        Text(HistoryText.assessedWith(r), style = MaterialTheme.typography.bodySmall)
+                        HistoryText.feedbackSummary(r)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         r.reps.forEach { Text(HistoryText.repLine(it), style = MaterialTheme.typography.bodySmall) }
                         if (!templateLocked && r.referenceMeasurements.size >= TemplateBuilder.MIN_REFERENCE_REPS) {
                             OutlinedButton(onClick = { onUseAsTemplate(r) }, modifier = Modifier.fillMaxWidth()) {

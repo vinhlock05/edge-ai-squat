@@ -57,7 +57,9 @@ class TemplateHistoryTest {
 
     @Test fun v2RoundTripsAndV1FilesStayReadable() {
         val record = completedRecord(3)
-        assertEquals(record, SessionHistoryStore.decode(SessionHistoryStore.encode(record)))
+        // The legacy file format has no segment links or segment starts (Room keeps them).
+        val legacy = record.copy(reps = record.reps.map { it.copy(segmentOrdinal = 0) }, segmentStarts = emptyMap())
+        assertEquals(legacy, SessionHistoryStore.decode(SessionHistoryStore.encode(record)))
         val v1 = "session-history-v1\told\tB0:x\tNOT_LOCKED\t5\t10\t1\t0\tUNKNOWN_NO_VALIDATED_TEMPLATE\n" +
             "rep\t1\tCOMPLETED\t5\t\n"
         val decoded = SessionHistoryStore.decode(v1)
