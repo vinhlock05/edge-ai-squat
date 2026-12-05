@@ -43,3 +43,17 @@
 2. Khóa split dev/test và xử lý 2 nhóm video trùng byte.
 3. Một buổi chạy trên điện thoại có người tập: kịch bản `docs/26` mục 4, và một lượt đo hiệu năng theo mục 5.
 4. Review người cho các PR. Phần hiện có chỉ là review AI.
+
+## Đối chiếu hash commit (sửa committer 05/12/2026)
+
+Ngày 05/12/2026 nhóm sửa **committer** của các commit do Bảo Ngọc và Khánh Ngọc làm author trong stack PR #20–#33, cho trùng với author.
+Nội dung file, author và ngày giờ không đổi, nhưng hash commit đổi. Run id và manifest đã ghi trước ngày này vẫn mang hash cũ. Bảng dưới đối chiếu các hash được nhắc trong docs:
+
+| Hash cũ (trong run id, manifest, docs) | Hash mới |
+|---|---|
+| `56d1636` | `ced51f7` |
+| `7321a7d` | `d4153e3` |
+| `0bb90c4` | `aeab695` |
+| `58adda2` | `610ce3a` |
+
+Mỗi cặp có **cùng cây file** (`git rev-parse <hash>^{tree}` trùng nhau), nên chạy lại trên hash mới cho cùng code. Commit `2825289` trên main không đổi.
