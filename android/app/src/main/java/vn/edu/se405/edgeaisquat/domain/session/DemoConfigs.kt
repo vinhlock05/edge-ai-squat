@@ -1,5 +1,7 @@
 package vn.edu.se405.edgeaisquat.domain.session
 
+import vn.edu.se405.edgeaisquat.domain.assessment.CycleAssessor
+import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineConfig
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureExtractor
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureQualityConfig
@@ -63,12 +65,23 @@ object DemoConfigs {
 
     fun calibration() = StandingCalibration(FeatureExtractor(quality), side, CALIBRATION_SAMPLES, b0.standingEnterDeg)
 
-    fun analyzerFactory(method: AnalysisMethod, p1Config: P1Config = p1): (StandingReferenceProvider) -> LiveMotionAnalyzer =
-        when (method) {
-            AnalysisMethod.B0 -> { refs -> BaselineMotionAnalyzer(b0, quality, side, refs, missingData) }
-            AnalysisMethod.P1 -> { refs -> P1MotionAnalyzer(p1Config, quality, side, refs, missingData) }
+    /** [template] enables C1/C2 with the same rule for both methods; null = not assessed. */
+    fun analyzerFactory(
+        method: AnalysisMethod,
+        p1Config: P1Config = p1,
+        template: SquatTemplate? = null,
+    ): (StandingReferenceProvider) -> LiveMotionAnalyzer {
+        val assessor = template?.let(::CycleAssessor)
+        return when (method) {
+            AnalysisMethod.B0 -> { refs -> BaselineMotionAnalyzer(b0, quality, side, refs, missingData, assessor) }
+            AnalysisMethod.P1 -> { refs -> P1MotionAnalyzer(p1Config, quality, side, refs, missingData, assessor) }
         }
+    }
 
-    fun coordinator(session: SessionController, method: AnalysisMethod, sink: LiveOutputSink = LiveOutputSink { _, _ -> }) =
-        LiveWorkoutCoordinator(session, calibration(), analyzerFactory(method), sink)
+    fun coordinator(
+        session: SessionController,
+        method: AnalysisMethod,
+        sink: LiveOutputSink = LiveOutputSink { _, _ -> },
+        template: SquatTemplate? = null,
+    ) = LiveWorkoutCoordinator(session, calibration(), analyzerFactory(method, template = template), sink)
 }
