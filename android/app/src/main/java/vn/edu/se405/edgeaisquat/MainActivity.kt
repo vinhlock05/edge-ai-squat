@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -76,7 +77,11 @@ import vn.edu.se405.edgeaisquat.feedback.FeedbackController
 import vn.edu.se405.edgeaisquat.feedback.FeedbackPlayer
 import vn.edu.se405.edgeaisquat.history.SessionHistoryRecorder
 import vn.edu.se405.edgeaisquat.history.SessionHistoryStore
+import vn.edu.se405.edgeaisquat.history.SessionRecord
+import vn.edu.se405.edgeaisquat.history.TemplateStore
+import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
 import vn.edu.se405.edgeaisquat.ui.history.HistorySection
+import vn.edu.se405.edgeaisquat.ui.session.lastRepText
 import vn.edu.se405.edgeaisquat.ui.session.liveStatusText
 import vn.edu.se405.edgeaisquat.ui.session.phaseText
 import vn.edu.se405.edgeaisquat.pose.PoseEngine
@@ -92,6 +97,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val SquatColors = lightColorScheme(
     primary = Color(0xFF087F70),
@@ -153,9 +159,28 @@ private fun CameraScreen(activity: ComponentActivity) {
     var historyRecords by remember { mutableStateOf(emptyList<vn.edu.se405.edgeaisquat.history.SessionRecord>()) }
     var historyError by remember { mutableStateOf<String?>(null) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    // Read history files off the main thread.
+    // C1/C2 personal template (derived numbers only). Changing it starts a new session, so
+    // it can only change while no repetition is open (same guard as switching method).
+    val templateStore = remember { TemplateStore(java.io.File(context.filesDir, "c1c2/template.tsv")) }
+    var activeTemplate by remember { mutableStateOf<SquatTemplate?>(null) }
+    val scope = rememberCoroutineScope()
+    // Read history and template files off the main thread.
     LaunchedEffect(historyStore) {
         historyRecords = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { historyStore.list() }
+        activeTemplate = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { templateStore.load() }
+    }
+    fun changeTemplate(next: SquatTemplate?) {
+        scope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    if (next == null) templateStore.clear() else templateStore.save(next)
+                }
+                activeTemplate = next
+                historyError = null
+            } catch (e: java.io.IOException) {
+                historyError = "Không lưu được mẫu (${e.javaClass.simpleName})."
+            }
+        }
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
 
@@ -197,7 +222,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         onDispose { activity.lifecycle.removeObserver(observer) }
     }
 
-    DisposableEffect(previewView, granted, method, sessionNonce) {
+    DisposableEffect(previewView, granted, method, sessionNonce, activeTemplate) {
         val view = previewView
         if (view == null || !granted) {
             onDispose { }
@@ -215,10 +240,13 @@ private fun CameraScreen(activity: ComponentActivity) {
                 AnalysisMethod.B0 -> "B0:${DemoConfigs.b0.configId}"
                 AnalysisMethod.P1 -> "P1:${DemoConfigs.p1.configId}"
             }
+            val template = activeTemplate
+            val c1c2Status = template?.let { SessionRecord.personalTemplate(it.templateId) } ?: SessionRecord.NO_TEMPLATE
             val recorder = SessionHistoryRecorder(sessionId, methodId, DemoConfigs.STATUS,
-                System.currentTimeMillis(), SystemClock.elapsedRealtime()) { SystemClock.elapsedRealtime() }
-            val coordinator = DemoConfigs.coordinator(session, method, recorder)
-            val feedback = FeedbackController()
+                System.currentTimeMillis(), SystemClock.elapsedRealtime(), c1c2Status) { SystemClock.elapsedRealtime() }
+            val coordinator = DemoConfigs.coordinator(session, method, recorder, template)
+            // Corrective cues only when there is a template to compare against.
+            val feedback = FeedbackController(assessmentFeedback = template != null)
             val player = FeedbackPlayer(context) { session.accepts(it) }
             // All coordinator, feedback and recorder calls run on this single worker. Poses are
             // dropped while it is busy (at most one pending); commands are always queued.
@@ -486,7 +514,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                         Text(liveStatusText(live), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text("Số lần hoàn tất: ${live?.completedRepetitions ?: 0}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                         Text("Pha: ${phaseText(live?.phase)} · Lần bị gián đoạn (không tính): ${live?.interruptedRepetitions ?: 0}", style = MaterialTheme.typography.bodyMedium)
-                        Text("${live?.methodId ?: "B0"} · C1/C2 UNKNOWN (chưa có mục tiêu đã xác nhận)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${live?.methodId ?: "B0"} · ${lastRepText(live?.lastRep, activeTemplate != null)}", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 if (liveSnapshot?.canStart == true) Button(onClick = { startWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Bắt đầu tập") }
@@ -511,7 +539,16 @@ private fun CameraScreen(activity: ComponentActivity) {
                 }
                 TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Ẩn lịch sử" else "Xem lịch sử phiên") }
                 historyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (showHistory) HistorySection(historyRecords)
+                if (showHistory) HistorySection(
+                    records = historyRecords,
+                    activeTemplate = activeTemplate,
+                    templateLocked = live?.state == SessionState.ACTIVE || sessionHasReps,
+                    onUseAsTemplate = { record ->
+                        val built = TemplateStore.fromSession(record, DemoConfigs.side)
+                        if (built == null) historyError = "Phiên cần ít nhất 3 lần hoàn tất có số đo." else changeTemplate(built)
+                    },
+                    onClearTemplate = { changeTemplate(null) },
+                )
                 if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive) {
                     TextButton(onClick = { traceRun?.close(); traceActive = false }) {
                         Text("Dừng ghi kiểm thử")

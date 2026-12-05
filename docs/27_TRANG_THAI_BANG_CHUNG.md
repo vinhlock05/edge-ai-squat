@@ -1,4 +1,4 @@
-# Trạng thái và bằng chứng (cập nhật 28/11/2026)
+# Trạng thái và bằng chứng (cập nhật 29/11/2026)
 
 ## Quy ước trạng thái
 
@@ -12,15 +12,15 @@
 
 | Hạng mục | Trạng thái | Bằng chứng / ghi chú |
 |---|---|---|
-| Build debug, unit test, lint | PASS | 183 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi, 5 cảnh báo |
+| Build debug, unit test, lint | PASS | 205 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi, 5 cảnh báo |
 | Cài và mở app, preview camera, pose Full/CPU | PASS | Xiaomi 2511FPC34G, Android 16, 28/11/2026. Không có người trong khung thì hiện UNKNOWN |
 | Đưa app xuống nền rồi mở lại | PASS | 2 lần, không crash, cùng PID (bản PR #18 và PR #19) |
 | Hiệu chỉnh khi có người, đếm squat thật | NOT_RUN | Cần người tập trước camera |
 | Thiếu dữ liệu 3 mức, phục hồi không nối chu kỳ | PASS-JVM | `LiveWorkoutCoordinatorTest`, `MissingDataPolicyTest`. Chưa có bằng chứng trên điện thoại |
 | P1 live (EMA Δt, cửa sổ chất lượng, dwell, chặn tốc độ góc) | PASS-JVM | `P1EngineTest`, `P1MotionAnalyzerTest`. Chọn B0/P1 được trên app |
-| Phản hồi trung tính và âm thanh | PASS-JVM | `FeedbackControllerTest`. Chưa nghe thử khi có người tập |
-| Lịch sử phiên (file) | PASS-JVM | `SessionHistoryTest`. Chưa thử trên máy với phiên có người tập |
-| C1/C2 | NOT_RUN | Luôn UNKNOWN: chưa có TemplateVersion và mục tiêu đã kiểm định |
+| Phản hồi trung tính và âm thanh | PASS-JVM | `FeedbackControllerTest`. Có mẫu thì thêm 1 câu sửa độ sâu/nhịp mỗi lần (DV12). Chưa nghe thử khi có người tập |
+| Lịch sử phiên (file) | PASS-JVM | `SessionHistoryTest`, `TemplateHistoryTest` (v2: số đo và C1/C2 từng lần). Chưa thử trên máy với phiên có người tập |
+| C1/C2 theo mẫu cá nhân | PASS-JVM | `SquatAssessmentTest`, analyzer B0/P1, `LiveWorkoutCoordinatorTest`. Mẫu `PERSONAL` (DV12), chưa kiểm định. Không có mẫu thì vẫn UNKNOWN. Chưa chạy trên máy |
 | Room theo ERD `docs/10` | NOT_INTEGRATED | Thay bằng kho file (DV08) |
 | CI | NOT_RUN | Đã cắt khỏi phạm vi mốc demo |
 
@@ -30,6 +30,7 @@
 |---|---|---|
 | T1: B0 so với P1 trên cùng pose/timestamp | DIAGNOSTIC | B05 `pilot_20261128_56d1636` (commit cố định, trùng dev03), 5 clip pilot. Chỉ có số đếm và tỉ lệ UNKNOWN (`docs/23`) |
 | MAE số lần, macro F1 pha, ghép sự kiện, coverage C1/C2 | NOT_RUN | Chưa có nhãn hợp lệ. Split vẫn `PROPOSED_NOT_LOCKED` |
+| Độ chính xác C1/C2 (so với nhãn độc lập) | NOT_RUN | Cần buổi tập có chủ đích: lần chuẩn để dựng mẫu, rồi lần nông/nhanh/chậm có nhãn (`docs/26` mục 4) |
 | T2: Full so với Lite | NOT_RUN | Đã cắt khỏi phạm vi. Chưa có model Lite |
 | T3: độ trễ p50/p95, FPS, frame bỏ | NOT_RUN | Lượt trace 09/11 (p50 96 ms, p95 115 ms, 458 frame) **chỉ là smoke test**, không phải benchmark |
 | T4: ánh sáng/che khuất → tỉ lệ UNKNOWN | NOT_RUN | Cần quay có kiểm soát |
