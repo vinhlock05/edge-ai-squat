@@ -12,7 +12,7 @@
 
 | Hạng mục | Trạng thái | Bằng chứng / ghi chú |
 |---|---|---|
-| Build debug, unit test, lint | PASS | 181 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi, 5 cảnh báo |
+| Build debug, unit test, lint | PASS | 183 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi, 5 cảnh báo |
 | Cài và mở app, preview camera, pose Full/CPU | PASS | Xiaomi 2511FPC34G, Android 16, 28/11/2026. Không có người trong khung thì hiện UNKNOWN |
 | Đưa app xuống nền rồi mở lại | PASS | 2 lần, không crash, cùng PID (bản PR #18 và PR #19) |
 | Hiệu chỉnh khi có người, đếm squat thật | NOT_RUN | Cần người tập trước camera |

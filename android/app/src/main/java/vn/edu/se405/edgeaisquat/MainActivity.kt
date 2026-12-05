@@ -492,17 +492,22 @@ private fun CameraScreen(activity: ComponentActivity) {
                 if (liveSnapshot?.canStart == true) Button(onClick = { startWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Bắt đầu tập") }
                 if (liveSnapshot?.state == SessionState.ACTIVE) OutlinedButton(onClick = { stopWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Dừng tập") }
                 val live = liveSnapshot
-                if (live != null && live.completedRepetitions + live.interruptedRepetitions > 0) {
+                val sessionHasReps = live != null && live.completedRepetitions + live.interruptedRepetitions > 0
+                if (sessionHasReps) {
                     OutlinedButton(onClick = { finishWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Kết thúc phiên và lưu") }
                 }
-                if (live?.state != SessionState.ACTIVE) {
-                    // Switching method starts a new session; both use the same pose and thresholds.
+                // Switching method ends the session, so it is offered only before any repetition;
+                // otherwise the user finishes (and saves) explicitly first. No session is lost by a tap.
+                if (live?.state != SessionState.ACTIVE && !sessionHasReps) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AnalysisMethod.entries.forEach { m ->
-                            if (m == method) Button(onClick = {}, modifier = Modifier.weight(1f)) { Text("Phương pháp $m") }
+                            if (m == method) Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text("Đang dùng $m") }
                             else OutlinedButton(onClick = { method = m }, modifier = Modifier.weight(1f)) { Text("Đổi sang $m") }
                         }
                     }
+                } else if (sessionHasReps && live?.state != SessionState.ACTIVE) {
+                    Text("Phương pháp ${method}. Kết thúc phiên để đổi sang phương pháp khác.",
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Ẩn lịch sử" else "Xem lịch sử phiên") }
                 historyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
