@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract pose from one hash-verified pilot clip; no labels or benchmark claims."""
+"""Extract pose from one hash-verified pilot clip with Full or Lite; no labels or benchmark claims."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,9 @@ import math
 import platform
 import re
 import subprocess
+import statistics
 import sys
+import time
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -20,17 +22,42 @@ from typing import Any, Callable, Iterable, TextIO
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATASET = ROOT.parent / "dataset" / "A Multi-View Raw Video Dataset of Seven Fitness Ex" / "Dataset Subject-wise"
-DEFAULT_MODEL = ROOT.parent / "pose_landmarker_full.task"
+MODEL_DIR = ROOT.parent
 PILOT_MANIFEST = ROOT / "experiments" / "protocols" / "pilot_multiview_selection.csv"
 SPLIT = ROOT / "experiments" / "protocols" / "multiview_split_proposed.json"
 OUTPUT_ROOT = ROOT / "data" / "processed"
 FULL_SHA256 = "4eaa5eb7a98365221087693fcc286334cf0858e2eb6e15b506aa4a7ecdcec4ad"
+# Pinned at first use (team download, 2026-11-29); not checked against a published checksum.
+LITE_SHA256 = "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
+VARIANTS = {"full": ("Full", FULL_SHA256), "lite": ("Lite", LITE_SHA256)}
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
 SOURCE_DOI = "10.17632/kgbb3yn47p.3"
 
 
 class ReplayError(Exception):
     """Failure that is safe to record without local file paths."""
+
+
+def verify_model(variant: str, model: bytes) -> tuple[str, str]:
+    """Returns (display name, sha256) or raises if the bytes are not the pinned bundle."""
+    if variant not in VARIANTS:
+        raise ReplayError("unknown_model_variant")
+    name, expected = VARIANTS[variant]
+    digest = hashlib.sha256(model).hexdigest()
+    if digest != expected:
+        raise ReplayError(f"{variant}_model_hash_mismatch")
+    return name, digest
+
+
+def timing_summary(values_ms: list[float]) -> dict:
+    """Desktop wall time of detect_for_video; describes this PC only, not a phone."""
+    if not values_ms:
+        return {"n": 0}
+    ordered = sorted(values_ms)
+    def pct(q: float) -> float:
+        return round(ordered[min(len(ordered) - 1, max(0, math.ceil(q * len(ordered)) - 1))], 3)
+    return {"n": len(ordered), "mean": round(statistics.fmean(ordered), 3), "p50": pct(.5), "p95": pct(.95),
+            "max": round(ordered[-1], 3), "method": "nearest-rank percentiles"}
 
 
 def sha256_file(path: Path) -> str:
@@ -198,10 +225,9 @@ def run(args: argparse.Namespace) -> Path:
         raise ReplayError("max_frames_must_be_positive")
     clip, row, split = pick_pilot(args.clip_id, args.dataset_root)
     # Read once and use exactly these verified bytes for model initialization.
-    model = args.model.read_bytes()
-    model_hash = hashlib.sha256(model).hexdigest()
-    if model_hash != FULL_SHA256:
-        raise ReplayError("full_model_hash_mismatch")
+    model_path = args.model or MODEL_DIR / f"pose_landmarker_{args.variant}.task"
+    model = model_path.read_bytes()
+    variant_name, model_hash = verify_model(args.variant, model)
     try:
         import av
         import mediapipe as mp
@@ -226,7 +252,7 @@ def run(args: argparse.Namespace) -> Path:
         "local_dataset_identity_to_source": "not_verified_byte_for_byte",
         "dataset_rights": "team reports permission; source V3 reports CC BY 4.0",
         "video_sha256_expected": row["sha256"].lower(), "video_sha256_before": row["sha256"].lower(),
-        "model_sha256": model_hash, "model_variant": "Full", "delegate": "CPU",
+        "model_sha256": model_hash, "model_variant": variant_name, "delegate": "CPU",
         "mediapipe_version": mp.__version__, "pyav_version": av.__version__,
         "numpy_version": np.__version__, "ffmpeg_library_versions": av.library_versions,
         "installed_python_packages": dict(sorted(
@@ -246,6 +272,8 @@ def run(args: argparse.Namespace) -> Path:
         "max_frames_requested": args.max_frames, "decoded_to_eof_without_reported_error": False,
         "errors_count_definition": "pose inference or landmark validation ERROR rows; PTS/decode failures abort before row",
         "frames_written": 0, "pose_detected": 0, "no_pose": 0, "errors": 0,
+        "pc_inference_ms_meaning": "desktop CPU wall time per detect_for_video call; NOT phone latency",
+        "pc_processor": platform.processor(), "pc_machine": platform.machine(),
     }
     def save_manifest() -> None:
         (output_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -276,14 +304,23 @@ def run(args: argparse.Namespace) -> Path:
                     yield DecodedFrame(frame.pts, Fraction(frame.time_base) if frame.time_base is not None else None,
                                        int(rotated.shape[1]), int(rotated.shape[0]), rotated,
                                        bool(frame.is_corrupt))
+            timings: list[float] = []
             def detect(rgb: Any, timestamp_ms: int) -> Any:
                 image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-                return landmarker.detect_for_video(image, timestamp_ms).pose_landmarks
+                started = time.perf_counter()
+                result = landmarker.detect_for_video(image, timestamp_ms)
+                timings.append((time.perf_counter() - started) * 1000.0)
+                return result.pose_landmarks
             with (output_dir / "frames.jsonl").open("x", encoding="utf-8", newline="\n") as output:
                 frames = decoded()
                 if args.max_frames is not None:
                     frames = itertools.islice(frames, args.max_frames)
                 process_frames(frames, detect, output, manifest)
+            # Kept out of frames.jsonl so pose output (and its hash) does not depend on timing.
+            with (output_dir / "timings.csv").open("x", encoding="utf-8", newline="\n") as timing_file:
+                timing_file.write("frame_id,pc_inference_ms\n")
+                timing_file.writelines(f"{i},{ms:.3f}\n" for i, ms in enumerate(timings))
+            manifest["pc_inference_ms"] = timing_summary(timings)
         manifest["video_sha256_after"] = sha256_file(clip)
         if manifest["video_sha256_after"] != row["sha256"].lower():
             raise ReplayError("pilot_video_changed_during_replay")
@@ -307,7 +344,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clip-id", required=True, help="File stem from the six-row pilot manifest")
     parser.add_argument("--run-id", required=True, help="Unique local ID; output directory must not exist")
     parser.add_argument("--dataset-root", type=Path, default=DEFAULT_DATASET)
-    parser.add_argument("--model", type=Path, default=DEFAULT_MODEL)
+    parser.add_argument("--variant", choices=sorted(VARIANTS), default="full",
+                        help="Pose Landmarker bundle; its SHA256 must match the pinned value")
+    parser.add_argument("--model", type=Path, help="Bundle path (default: ../pose_landmarker_<variant>.task)")
     parser.add_argument("--rotation-degrees", type=int, required=True, choices=(0, 90, 180, 270),
                         help="Clockwise rotation required for the verified upright image")
     parser.add_argument("--orientation-note", required=True,

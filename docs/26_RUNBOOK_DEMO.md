@@ -69,6 +69,7 @@ Dùng các công cụ trong `research/benchmark/` (xem `research/benchmark/READM
 - Bản debug có trace: `COLLECT_POSE_TRACE`.
 - `pull_pose_trace.py`, `summarize_pose_trace.py`: thời gian từ callback camera tới pose và tới UI, p50/p95, số frame bỏ.
 - `adb_resource_sampler.py`: bộ nhớ, pin, trạng thái nhiệt.
+- **Full và Lite:** chép `pose_landmarker_lite.task` vào `android/app/src/main/assets/` (file này không có trong Git). App sẽ hiện nút "Đổi pose Lite" khi phiên chưa có lần squat nào. Mỗi model có trace riêng. Đo xen kẽ Full → Lite → Full → Lite, cùng chỗ đứng, cùng ánh sáng.
 
 **Mỗi lượt đo ghi trong `experiments/runs/<run_id>/manifest.json`:**
 - Thiết bị và phiên bản Android.
