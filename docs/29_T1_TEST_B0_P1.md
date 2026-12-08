@@ -6,6 +6,7 @@
 - P1 **không** đếm tốt hơn B0 trên tập test. MAE của P1 là 4,64, của B0 là 4,43.
 - Cả hai đều **đếm thiếu**: không video nào bị đếm thừa.
 - Nguyên nhân lỗi lớn nhất là **phía chân bị cố định**: 3 video quay phía phải nên cả hai phương pháp đều đếm 0.
+- Sau đó lỗi này đã được sửa (DV14). Kết quả chạy lại nằm ở mục *Kết quả sau khi phân tích lỗi (post-hoc)*, tách riêng với kết quả khóa ở đây.
 
 ## Thiết lập
 
@@ -61,7 +62,7 @@
 1. **Phía chân cố định là nguồn lỗi lớn nhất.**
    - Ở 023 và 024, chân phải mới là chân gần camera: visibility gối/cổ chân phải khoảng 0,97, trái chỉ 0,40–0,56.
    - App luôn dùng chân trái, nên 3 video gần như không có frame dùng được, và B0, P1 đều đếm 0. Riêng 3 video này đóng góp 37/62 lần đếm thiếu của B0.
-   - Hướng sửa (DV14): tự chọn phía có visibility cao hơn khi hiệu chỉnh. **Chưa làm**, vì sửa sau khi xem test thì phải có tập kiểm chứng mới.
+   - Hướng sửa (DV14): tự chọn phía có visibility cao hơn khi hiệu chỉnh. Đã làm **sau** T1, xem mục post-hoc. Các số ở mục này vẫn là kết quả khóa.
 2. **Che khuất và nhòe làm thiếu frame.** Đây là phần P1 nhắm tới.
    - Ở `026 good`, EMA Δt giúp nối được các lần bị nhòe (4 → 11).
    - Cửa sổ chất lượng và dwell lại làm mất thêm lần đếm. Hai thành phần này loại frame nhiễu nhưng cũng loại cả lần thật, và video test chỉ có 15 fps.
@@ -70,6 +71,92 @@
 **Phân tích sau khi xem test, không dùng làm kết quả chính.** Bỏ 3 video bị ngược phía (n = 11):
 - MAE B0 2,27; P1 đầy đủ 2,55; P1 chỉ EMA 1,45.
 - Thứ tự giữa các phương pháp không đổi.
+
+## Kết quả sau khi phân tích lỗi (post-hoc, 09/12/2026)
+
+**Mục này không thay kết quả chính ở trên.** Cách sửa được nghĩ ra sau khi đã xem lỗi trên test, nên tập test không còn giữ riêng đối với bản sửa. Các số dưới đây chỉ cho thấy lỗi DV14 đã được gỡ; bằng chứng độc lập là các clip tự quay ở mục kế tiếp.
+
+**Thay đổi duy nhất: chọn chân lúc hiệu chỉnh (DV14).**
+- Trong `CALIBRATION_SAMPLES` = 6 frame pose đầu tiên, so visibility trung bình của hông, gối, cổ chân giữa hai bên, rồi chọn bên rõ hơn.
+- Nếu hai bên chênh dưới 0,10 thì giữ chân trái và ghi lý do `SMALL_DIFFERENCE_DEFAULT_LEFT`.
+- Bên đã chọn được giữ suốt phiên. Dừng, tạm dừng hay mất dấu chỉ làm lại cửa sổ đứng thẳng, không chọn lại bên.
+- Trong lúc chọn bên, chiều dài chân được đo song song cho cả hai bên, nên hiệu chỉnh không chậm hơn bản cũ.
+- Tham số B0/P1, pose B01 và nhãn đều không đổi.
+- Commit `4c63a31`, run `test_full_20261209_4c63a31_posthoc`. Bên được chọn của từng clip nằm trong `sides.csv` của run.
+
+**Bên được chọn:**
+- 11 video chọn chân trái, 3 video chọn chân phải (`023 good`, `024 bad`, `024 good`). Cả 3 video sau là đúng những video bị đếm 0 ở T1.
+- Mọi video đều được chọn vì một bên rõ hơn hẳn; không video nào phải dùng lựa chọn mặc định (chân trái).
+- Chênh lệch nhỏ nhất là 0,17, ở `020 bad` (trái 0,58, phải 0,41), nên ngưỡng 0,10 không quyết định video nào.
+
+| Phương pháp | MAE số lần | Đúng hẳn | Lệch ≤ 1 | Trung vị lệch | Đếm được / 167 | Đếm thừa | MAE khóa (để so) |
+|---|---|---|---|---|---|---|---|
+| **B0** | **1,93** | 3 | 9 | 1,0 | 140 (83,8%) | 0 | 4,43 |
+| **P1 đầy đủ** | **2,07** | 3 | 9 | 1,0 | 138 (82,6%) | 0 | 4,64 |
+| P1 chỉ EMA Δt | 1,36 | 3 | 10 | 1,0 | 148 (88,6%) | 0 | 3,79 |
+| P1 chỉ cửa sổ chất lượng | 2,00 | 3 | 9 | 1,0 | 139 | 0 | 4,50 |
+| P1 chỉ dwell | 2,50 | 3 | 8 | 1,0 | 132 | 0 | 5,07 |
+| P1 chỉ chặn tốc độ góc | 1,86 | 4 | 9 | 1,0 | 141 | 0 | 4,43 |
+| P1 tắt hết (= B0) | 1,93 | 3 | 9 | 1,0 | 140 | 0 | 4,43 |
+
+| Video | Nhãn | B0 | P1 đầy đủ | P1 chỉ EMA | Frame UNKNOWN (B0) |
+|---|---|---|---|---|---|
+| 023 good | 16 | 0 → 15 | 0 → 16 | 0 → 14 | 81% → 4% |
+| 024 bad | 11 | 0 → 11 | 0 → 11 | 0 → 11 | 58% → 0% |
+| 024 good | 10 | 0 → 9 | 0 → 9 | 0 → 9 | hiệu chỉnh không xong → 0% |
+
+**Các video khác và so sánh theo cặp:**
+- Với 11 video còn lại, số đếm của **mọi** phương pháp giống hệt kết quả khóa.
+- **P1 đầy đủ − B0:** MAE +0,14 (KTC 95% [−0,14; 0,43]). P1 tệ hơn ở 3 video, bằng ở 10, tốt hơn ở 1 (`023 good`).
+- **P1 chỉ EMA − B0:** MAE −0,57 (KTC 95% [−1,71; 0,14]).
+- Cách tính giống mục chính: bootstrap 10.000 lần, seed 20261208. Chạy lại cách tính này trên run khóa cho ra đúng các số ở mục chính.
+
+**Diễn giải:**
+- Sửa DV14 gỡ được nguồn lỗi lớn nhất: số lần đếm thiếu của B0 giảm từ 62 xuống 27.
+- Kết luận chính của T1 **không đổi**: P1 đầy đủ vẫn không tốt hơn B0.
+- Lỗi còn lại đến từ nhòe và che khuất (`026 good`, `019 good`) và video chỉ có 15 fps.
+
+**Lần chạy post-hoc đầu tiên bị bỏ** (commit `ba5b6be`, run `test_full_20261209_ba5b6be_posthoc`).
+- Bản đó chờ chọn xong bên rồi mới đo chiều dài chân, nên lần hiệu chỉnh đầu chậm khoảng 5 frame. Ví dụ ở `021 bad`, lần vào ACTIVE đầu tiên lùi từ 333 ms xuống 2.000 ms.
+- Hậu quả là mất 1 lần đếm ở `021 bad` và 1 lần ở `022 bad`. Với bản đó, MAE B0 là 2,07.
+- Commit `4c63a31` sửa lỗi này bằng cách đo cả hai chân trong lúc chọn bên. Sau đó 11 video chân trái trở về đúng kết quả khóa.
+
+### Bằng chứng độc lập: clip tự quay chân phải (NOT_RUN)
+
+Phần này dùng 2–3 clip Lộc quay trong buổi đo, với **chân phải hướng về camera**. Các clip này nằm ngoài bộ Multi-View và chưa từng được dùng khi thiết kế bản sửa.
+
+Lưu ý: APK của buổi đo (`app-debug-room-trace-75c8f6e`) là bản **trước** khi sửa, nên trên điện thoại app vẫn đọc chân trái. Các clip chỉ được chạy qua bản đã sửa bằng replay trên PC.
+
+**Các bước:**
+1. **Quay:** điện thoại đặt ngang hông, quay nghiêng, chân phải gần camera. Đứng thẳng yên khoảng 2 s, tập 8–12 lần, rồi đứng thẳng ở cuối. Chép file gốc ra ngoài repo.
+2. **Đếm tay trước khi chạy replay.** Ghi vào `experiments/labels/own_right_rep_counts_<ngày>.csv`, cột `clip_id,reference_completed_reps,label_status`.
+3. **Dựng thẳng video.** Lệnh dưới tạo bản H.264 đã xoay đúng chiều, ảnh `<own_root>/<clip>_still.png`, và thêm một dòng có hash vào `experiments/protocols/own_side_selection.csv`.
+   - Nếu ảnh still không đứng thẳng: xóa file vừa tạo và dòng vừa thêm, rồi chạy lại với góc khác.
+4. **Chạy B01, B05 và metric** như lệnh dưới. Kết quả mong đợi: `sides.csv` báo `RIGHT`, `CLEARER_SIDE`.
+
+```
+python research/pose/prepare_own_clip.py --input <clip_goc>.mp4 --own-root <own_root> \
+  --subject own_loc --name own_loc_right_01 --rotation-degrees <0|90|180|270>
+python research/pose/replay_pilot.py --split own --variant full --clip-id own_loc_right_01 \
+  --run-id own_full_loc_right_01_<ngày>_01 --rotation-degrees 0 --orientation-note "..." \
+  --model <pose_landmarker_full.task> --dataset-root <own_root>
+B05_REPLAY_SPLIT=own B05_REPLAY_INPUT_PREFIX=b01_own_full_ B05_REPLAY_RUN_ID=own_full_<ngày>_<commit> \
+  gradlew :app:testDebugUnitTest --tests "*B05LiveReplayRunnerTest.runPilotWhenExplicitlyRequested" --rerun
+python research/metrics/b05_metrics.py data/processed/b05_own_full_<ngày>_<commit> \
+  --labels experiments/labels/own_right_rep_counts_<ngày>.csv
+```
+
+Chuỗi lệnh đã được chạy thử trên một clip của bộ dữ liệu (`024 good`, mã hóa lại). Kết quả: chọn chân phải, đếm 9 lần, giống run test. Dữ liệu chạy thử đã được xóa.
+
+### Hạn chế của bản sửa
+
+- **Ngưỡng và phạm vi test:**
+  - Ngưỡng 0,10 được đặt tay **sau khi** xem visibility của test. Nó chưa quyết định video nào, nhưng cũng chưa được kiểm trên tập mới.
+  - Kết quả trên test là post-hoc; bằng chứng độc lập (clip tự quay) vẫn `NOT_RUN`.
+- **Cách chọn bên:**
+  - Bên được chọn từ 6 frame đầu và giữ suốt phiên. Nếu người tập quay sang hướng khác giữa phiên, app vẫn đọc bên cũ. Đây là chủ ý, để không đổi bên theo từng frame.
+  - Visibility là điểm tự báo của MediaPipe, không phải xác suất đã hiệu chuẩn. Nếu hai chân bị che như nhau, app vẫn đọc chân trái.
+- **Mẫu C1/C2:** một mẫu được dựng trên chân này thì không dùng để chấm phiên đọc chân kia. App báo rõ điều này trên màn hình thay vì chấm.
 
 ## Hạn chế
 

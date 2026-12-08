@@ -30,6 +30,7 @@
 |---|---|---|
 | T1: B0 so với P1 trên cùng pose/timestamp | DIAGNOSTIC | B05 `pilot_20261128_56d1636` (commit cố định, trùng dev03), 5 clip pilot. Chỉ có số đếm và tỉ lệ UNKNOWN (`docs/23`) |
 | T1 trên tập test có nhãn: MAE số lần | PASS | `docs/29`. 14 video test, 1 người gán nhãn, tham số khóa ở tag `t1-params-locked-20261205`. MAE B0 4,43; P1 4,64 (P1 không tốt hơn B0); chỉ đếm thiếu. 3 video ngược phía chân đều đếm 0 (DV14) |
+| T1 sau khi sửa DV14 (post-hoc) | DIAGNOSTIC | `docs/29`, mục post-hoc. Cùng 14 video, cùng pose và nhãn; chỉ đổi cách chọn chân. MAE B0 1,93; P1 2,07: P1 vẫn không tốt hơn B0. Không thay kết quả khóa. Clip tự quay chân phải (bằng chứng độc lập): NOT_RUN |
 | Macro F1 pha, ghép sự kiện, coverage C1/C2 | NOT_RUN | Chưa có nhãn pha/sự kiện. Split vẫn `PROPOSED_NOT_LOCKED` |
 | Độ chính xác C1/C2 (so với nhãn độc lập) | NOT_RUN | Cần buổi tập có chủ đích: lần chuẩn để dựng mẫu, rồi lần nông/nhanh/chậm có nhãn (`docs/26` mục 4) |
 | T2: Full so với Lite (chất lượng pose) | DIAGNOSTIC | `docs/28`. 5 clip, 2.359 frame. Coverage, visibility, độ rung, độ lệch Lite–Full. Chưa có PCK so với nhãn tay |
