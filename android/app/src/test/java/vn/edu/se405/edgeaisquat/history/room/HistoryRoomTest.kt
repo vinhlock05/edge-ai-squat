@@ -19,6 +19,8 @@ import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
 import vn.edu.se405.edgeaisquat.domain.assessment.TemplateStatus
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
 import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
+import vn.edu.se405.edgeaisquat.domain.feature.SideChoice
+import vn.edu.se405.edgeaisquat.domain.feature.SideReason
 import vn.edu.se405.edgeaisquat.history.CriterionRecord
 import vn.edu.se405.edgeaisquat.history.FeedbackRecord
 import vn.edu.se405.edgeaisquat.history.RepOutcome
@@ -162,5 +164,20 @@ class HistoryRoomTest {
         assertEquals("tpl-file", read.templateVersionId)
         assertEquals(listOf(1, 1, 2), read.reps.map { it.segmentOrdinal })
         assertEquals(tpl, repo.activeTemplate())
+    }
+
+    @Test fun chosenSideIsStoredInTheConfigSnapshotAndReadBack() {
+        val choice = SideChoice(ObservedSide.RIGHT, SideReason.SMALL_DIFFERENCE_DEFAULT_LEFT, .91, .95, 6)
+        val saved = session("s1", null).copy(side = choice)
+        repo.saveSession(saved)
+        assertEquals(choice, repo.listSessions().single().side)
+        val json = db.openHelper.readableDatabase.query("SELECT configSnapshotJson FROM workout_session WHERE sessionId = ?", arrayOf("s1"))
+            .use { it.moveToFirst(); it.getString(0) }
+        assertEquals("RIGHT", org.json.JSONObject(json).getJSONObject("observedSide").getString("side"))
+    }
+
+    @Test fun sessionsWithoutAStoredSideReadBackWithoutOne() {
+        repo.saveSession(session("s1", null))
+        assertNull(repo.listSessions().single().side)
     }
 }

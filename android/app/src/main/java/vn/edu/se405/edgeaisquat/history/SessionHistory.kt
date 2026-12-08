@@ -1,5 +1,6 @@
 package vn.edu.se405.edgeaisquat.history
 
+import vn.edu.se405.edgeaisquat.domain.feature.SideChoice
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -84,6 +85,8 @@ data class SessionRecord(
     val feedback: List<FeedbackRecord> = emptyList(),
     val segmentStarts: Map<Int, Long> = emptyMap(),
     val template: SquatTemplate? = null,
+    /** The leg the session read (DV14). Null for sessions saved before DV14: those read LEFT. */
+    val side: SideChoice? = null,
 ) {
     /** Completed repetitions that carry measurements, usable as template references. */
     val referenceMeasurements: List<RepMeasurement>
@@ -120,11 +123,17 @@ class SessionHistoryRecorder(
     /** Pipeline repetition id -> stored ordinal, to link feedback to its repetition. */
     private val repOrdinals = HashMap<String, Int>()
     private var finished = false
+    private var side: SideChoice? = null
 
     private fun offset() = (nowMonoMs() - startedMonoMs).coerceAtLeast(0)
 
     private fun segmentOrdinal(segmentId: String, offset: Long): Int = segmentOrdinals.getOrPut(segmentId) {
         (segmentOrdinals.size + 1).also { segmentStarts[it] = offset }
+    }
+
+    /** The leg is chosen once per session; a later report cannot change it. */
+    override fun onSideChosen(choice: SideChoice) {
+        if (!finished && side == null) side = choice
     }
 
     override fun onRepetition(report: RepReport) {
@@ -203,6 +212,7 @@ class SessionHistoryRecorder(
         sessionId, methodId, configStatus, startedWallMs, offset(),
         reps.count { it.outcome == RepOutcome.COMPLETED }, reps.count { it.outcome == RepOutcome.INTERRUPTED },
         reps.toList(), segments.toList(), c1c2Status, templateVersionId, done, feedback.toList(), segmentStarts.toMap(),
+        side = side,
     )
 }
 
