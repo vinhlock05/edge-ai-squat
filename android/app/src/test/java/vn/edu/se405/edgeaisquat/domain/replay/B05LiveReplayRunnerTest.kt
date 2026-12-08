@@ -114,7 +114,10 @@ class B05LiveReplayRunnerTest {
             s.filter { Files.isDirectory(it) && it.fileName.toString().startsWith(prefix) }.sorted().toList()
         }
         require(inputs.isNotEmpty()) { "No $prefix* inputs" }
-        val allow = pilotAllowlist(repo)
+        // B05_REPLAY_SPLIT=test replays the held-out test clips; only after parameters were locked (tag).
+        val split = System.getenv("B05_REPLAY_SPLIT") ?: "pilot"
+        require(split in setOf("pilot", "test")) { "unknown split" }
+        val allow = selectionAllowlist(repo, split)
         Files.createDirectory(output)
         val methods: Map<String, (vn.edu.se405.edgeaisquat.domain.session.SessionController) -> LiveWorkoutCoordinator> =
             linkedMapOf<String, (vn.edu.se405.edgeaisquat.domain.session.SessionController) -> LiveWorkoutCoordinator>(
@@ -127,7 +130,7 @@ class B05LiveReplayRunnerTest {
         val summary = StringBuilder("run_id,clip_id,method_key,method_id,frames,completed,interrupted,open_at_end_of_input,frames_not_fed,frames_sha256,model_sha256\n")
         val clips = mutableListOf<Map<String, Any?>>()
         for (dir in inputs) {
-            val input = B01ReplayInput.read(dir, allow)
+            val input = B01ReplayInput.read(dir, allow, split)
             val poses = input.frames.map {
                 ReplayPose(it.id, it.sourceMs, it.width, it.height, input.rotation, it.status, it.landmarks)
             }
@@ -147,7 +150,7 @@ class B05LiveReplayRunnerTest {
         Files.write(output.resolve("summary.csv"), summary.toString().toByteArray())
         val manifest = linkedMapOf<String, Any?>(
             "schema" to "b05-live-replay-v1", "createdUtc" to Instant.now().toString(), "runId" to runId,
-            "split" to "pilot", "inputPrefix" to prefix, "splitStatus" to "PROPOSED_NOT_LOCKED", "configStatus" to DemoConfigs.STATUS,
+            "split" to split, "inputPrefix" to prefix, "splitStatus" to "PROPOSED_NOT_LOCKED", "configStatus" to DemoConfigs.STATUS,
             "gitCommit" to System.getenv("B05_GIT_COMMIT"), "methods" to methods.keys.toList(),
             "b0Config" to DemoConfigs.b0, "p1Configs" to DemoConfigs.p1Ablations, "missingData" to DemoConfigs.missingData,
             "calibrationSamples" to DemoConfigs.CALIBRATION_SAMPLES, "clips" to clips,
@@ -162,11 +165,11 @@ class B05LiveReplayRunnerTest {
         assertTrue(Files.exists(output.resolve("summary.csv")))
     }
 
-    /** Pilot clip → video hash, from the tracked selection file (same rule as B03 runner). */
-    private fun pilotAllowlist(repo: Path): Map<String, String> {
-        val rows = Files.readAllLines(repo.resolve("experiments/protocols/pilot_multiview_selection.csv"))
+    /** Clip → video hash of one split, from its tracked selection file (same rule as B03 runner). */
+    private fun selectionAllowlist(repo: Path, split: String): Map<String, String> {
+        val rows = Files.readAllLines(repo.resolve("experiments/protocols/${split}_multiview_selection.csv"))
         require(rows.first() == "subjectId,exercise,sourceQuality,sourceView,relativePath,bytes,sha256,usage,visualReview,annotationStatus")
-        return rows.drop(1).map { it.split(',') }.filter { it.size == 10 && it[7] == "pilot" && it[3] == "side" }
+        return rows.drop(1).map { it.split(',') }.filter { it.size == 10 && it[7] == split && it[3] == "side" }
             .associate { it[4].substringAfterLast('/').removeSuffix(".mp4") to it[6] }
     }
 }

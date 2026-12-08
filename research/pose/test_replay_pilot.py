@@ -143,6 +143,20 @@ class ManifestTest(unittest.TestCase):
             with self.assertRaisesRegex(replay.ReplayError, "hash_or_size"):
                 replay.pick_pilot("side", dataset, manifest, split)
 
+    def test_test_split_selects_only_test_rows(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            dataset, clip, manifest, split = self.make_fixture(temporary)
+            with self.assertRaisesRegex(replay.ReplayError, "not_eligible"):
+                replay.pick_pilot("side", dataset, manifest, split, "test")
+            rows = manifest.read_text(encoding="utf-8").replace("subject_001,", "subject_003,").replace(",pilot", ",test")
+            manifest.write_text(rows, encoding="utf-8")
+            selected, row, _ = replay.pick_pilot("side", dataset, manifest, split, "test")
+            self.assertEqual(clip.resolve(), selected)
+            with self.assertRaisesRegex(replay.ReplayError, "not_eligible"):
+                replay.pick_pilot("side", dataset, manifest, split, "pilot")
+            with self.assertRaisesRegex(replay.ReplayError, "unknown_split"):
+                replay.pick_pilot("side", dataset, manifest, split, "development")
+
     def test_rejects_split_overlap_and_nonpilot_id(self):
         with tempfile.TemporaryDirectory() as temporary:
             dataset, _, manifest, split = self.make_fixture(temporary)

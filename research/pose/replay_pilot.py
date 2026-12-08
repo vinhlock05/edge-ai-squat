@@ -24,6 +24,9 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATASET = ROOT.parent / "dataset" / "A Multi-View Raw Video Dataset of Seven Fitness Ex" / "Dataset Subject-wise"
 MODEL_DIR = ROOT.parent
 PILOT_MANIFEST = ROOT / "experiments" / "protocols" / "pilot_multiview_selection.csv"
+TEST_MANIFEST = ROOT / "experiments" / "protocols" / "test_multiview_selection.csv"
+# Selection file per split; a clip is eligible only in its own split (usage column).
+SELECTIONS = {"pilot": PILOT_MANIFEST, "test": TEST_MANIFEST}
 SPLIT = ROOT / "experiments" / "protocols" / "multiview_split_proposed.json"
 OUTPUT_ROOT = ROOT / "data" / "processed"
 FULL_SHA256 = "4eaa5eb7a98365221087693fcc286334cf0858e2eb6e15b506aa4a7ecdcec4ad"
@@ -69,7 +72,10 @@ def sha256_file(path: Path) -> str:
 
 
 def pick_pilot(clip_id: str, dataset_root: Path, manifest_path: Path = PILOT_MANIFEST,
-               split_path: Path = SPLIT) -> tuple[Path, dict, dict]:
+               split_path: Path = SPLIT, split_name: str = "pilot") -> tuple[Path, dict, dict]:
+    """Hash-verified clip of [split_name] (pilot or test) from its selection file."""
+    if split_name not in SELECTIONS:
+        raise ReplayError("unknown_split")
     if not SAFE_ID.fullmatch(clip_id):
         raise ReplayError("invalid_clip_id")
     split = json.loads(split_path.read_text(encoding="utf-8"))
@@ -83,17 +89,17 @@ def pick_pilot(clip_id: str, dataset_root: Path, manifest_path: Path = PILOT_MAN
     with manifest_path.open(encoding="utf-8", newline="") as source:
         matches = [row for row in csv.DictReader(source) if Path(row["relativePath"]).stem == clip_id]
     if len(matches) != 1:
-        raise ReplayError("clip_not_unique_in_pilot_manifest")
+        raise ReplayError("clip_not_unique_in_selection")
     row = matches[0]
-    if (row["subjectId"] not in groups["pilot"] or row["usage"] != "pilot" or
+    if (row["subjectId"] not in groups[split_name] or row["usage"] != split_name or
             row["exercise"] != "squat" or row["sourceView"] != "side"):
-        raise ReplayError("clip_not_eligible_for_pilot")
+        raise ReplayError("clip_not_eligible_for_split")
     root = dataset_root.resolve()
     clip = (root / row["relativePath"]).resolve()
     if not clip.is_relative_to(root) or not clip.is_file():
-        raise ReplayError("invalid_or_missing_pilot_clip")
+        raise ReplayError("invalid_or_missing_clip")
     if clip.stat().st_size != int(row["bytes"]) or sha256_file(clip) != row["sha256"].lower():
-        raise ReplayError("pilot_video_hash_or_size_mismatch")
+        raise ReplayError("video_hash_or_size_mismatch")
     return clip, row, split
 
 
@@ -223,7 +229,7 @@ def run(args: argparse.Namespace) -> Path:
         raise ReplayError("orientation_verification_note_required")
     if args.max_frames is not None and args.max_frames <= 0:
         raise ReplayError("max_frames_must_be_positive")
-    clip, row, split = pick_pilot(args.clip_id, args.dataset_root)
+    clip, row, split = pick_pilot(args.clip_id, args.dataset_root, SELECTIONS[args.split], SPLIT, args.split)
     # Read once and use exactly these verified bytes for model initialization.
     model_path = args.model or MODEL_DIR / f"pose_landmarker_{args.variant}.task"
     model = model_path.read_bytes()
@@ -245,7 +251,7 @@ def run(args: argparse.Namespace) -> Path:
     manifest = {
         "schema": "b01-pilot-pose-v1", "status": "RUNNING", "run_id": args.run_id,
         "clip_id": args.clip_id, "subject_id": row["subjectId"], "source_view": "side",
-        "source_quality_video_only": row["sourceQuality"], "split": "pilot",
+        "source_quality_video_only": row["sourceQuality"], "split": args.split,
         "source_view_meaning": "SOURCE_LABEL_NOT_WHOLE_CLIP_VISUAL_VERIFICATION",
         "visual_review": row["visualReview"], "annotation_status": row["annotationStatus"],
         "split_status": split["status"], "dataset_doi_claim": SOURCE_DOI,
@@ -341,7 +347,9 @@ def run(args: argparse.Namespace) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--clip-id", required=True, help="File stem from the six-row pilot manifest")
+    parser.add_argument("--clip-id", required=True, help="File stem from the selection file of --split")
+    parser.add_argument("--split", choices=sorted(SELECTIONS), default="pilot",
+                        help="pilot (default) or the held-out test split; parameters must be locked first")
     parser.add_argument("--run-id", required=True, help="Unique local ID; output directory must not exist")
     parser.add_argument("--dataset-root", type=Path, default=DEFAULT_DATASET)
     parser.add_argument("--variant", choices=sorted(VARIANTS), default="full",
