@@ -86,6 +86,19 @@ class SideSelectionTest {
         assertEquals(ObservedSide.LEFT, next.side)
     }
 
+    @Test fun choosingTheSideAddsNoCalibrationDelay() {
+        // Both legs are measured while the side is being chosen, so calibration is ready on
+        // the same frame as the old fixed-left one (T1: no lost first repetition).
+        val readyOnThird = listOf(false, false, true)
+        val fixed = StandingCalibration(extractor, ObservedSide.LEFT, 3)
+        assertEquals(readyOnThird, (0L until 3L).map { fixed.observe(observation(it, .95f, .70f)) != null })
+        val left = auto()
+        assertEquals(readyOnThird, (0L until 3L).map { left.observe(observation(it, .95f, .70f)) != null })
+        val right = auto()
+        assertEquals(readyOnThird, (0L until 3L).map { right.observe(observation(it, .45f, .97f)) != null })
+        assertEquals(ObservedSide.RIGHT, right.sideChoice?.side)
+    }
+
     @Test fun fixedSideCalibrationReportsFixed() {
         val c = StandingCalibration(extractor, ObservedSide.LEFT, 3)
         assertNotNull(calibrate(c, left = .9f, right = .9f))

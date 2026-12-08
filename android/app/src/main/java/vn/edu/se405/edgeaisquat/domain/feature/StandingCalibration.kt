@@ -49,7 +49,8 @@ class StandingCalibration private constructor(
         private set
     private var choiceSessionId: String? = null
 
-    private val lengths = ArrayList<Double>(requiredSamples)
+    /** Standing leg lengths per candidate leg; both are measured until the side is chosen. */
+    private val windows = ObservedSide.entries.associateWith { ArrayList<Double>(requiredSamples) }
     private var tokenKey: String? = null
     private var lastFrame = -1L
     private var geometry: List<Int>? = null
@@ -65,7 +66,7 @@ class StandingCalibration private constructor(
         tokenKey = key
         geometry = shape
         if (observation.status != PoseStatus.SUCCESS || m.frameId <= lastFrame) {
-            lengths.clear()
+            windows.values.forEach { it.clear() }
             lastFrame = maxOf(lastFrame, m.frameId)
             return null
         }
@@ -75,35 +76,47 @@ class StandingCalibration private constructor(
             choiceSessionId = null
             selector.reset()
         }
+        // Measuring both legs while choosing adds no delay over a fixed-side calibration.
+        (sideChoice?.let { listOf(it.side) } ?: ObservedSide.entries).forEach { addSample(observation, it) }
         val side = sideChoice?.side ?: run {
             val choice = requireNotNull(selector).observe(observation) ?: return null
             sideChoice = choice
             choiceSessionId = m.token.sessionId
             choice.side
         }
+        val median = stableMedian(windows.getValue(side)) ?: return null
+        ready = true
+        return StandingReference(m.token, side, m.widthPx, m.heightPx, m.rotationDegrees, median)
+    }
+
+    private fun addSample(observation: PoseObservation, side: ObservedSide) {
+        val window = windows.getValue(side)
         val f = extractor.extract(observation, side, null)
         val length = f.projectedLegLengthPx
         val knee = f.kneeAngleDeg
         if (length == null || !length.isFinite() || length < 1.0 ||
             knee == null || !knee.isFinite() || knee < minStandingKneeDeg) {
-            lengths.clear()
-            return null
+            window.clear()
+            return
         }
-        lengths.add(length)
-        if (lengths.size < requiredSamples) return null
-        val sorted = lengths.sorted()
+        window.add(length)
+    }
+
+    /** Median of a full window whose spread is at most 15 %; otherwise drops the oldest sample. */
+    private fun stableMedian(window: ArrayList<Double>): Double? {
+        if (window.size < requiredSamples) return null
+        val sorted = window.sorted()
         val median = sorted[sorted.size / 2]
         val spread = (sorted.last() - sorted.first()) / median
         if (spread > 0.15) {
-            lengths.removeAt(0)
+            window.removeAt(0)
             return null
         }
-        ready = true
-        return StandingReference(m.token, side, m.widthPx, m.heightPx, m.rotationDegrees, median)
+        return median
     }
 
     /** Restarts the standing window. The session's leg ([sideChoice]) is kept. */
     fun reset() {
-        lengths.clear(); tokenKey = null; geometry = null; lastFrame = -1L; ready = false
+        windows.values.forEach { it.clear() }; tokenKey = null; geometry = null; lastFrame = -1L; ready = false
     }
 }
