@@ -32,7 +32,7 @@ class BaselineMotionAnalyzerTest {
     )
 
     private fun analyzer(provider: StandingReferenceProvider = StandingReferenceProvider { reference(it) }) =
-        BaselineMotionAnalyzer(config, quality, ObservedSide.LEFT, provider)
+        BaselineMotionAnalyzer(config, quality, provider)
 
     private fun pose(
         angle: Double = 170.0,
@@ -68,7 +68,7 @@ class BaselineMotionAnalyzerTest {
         // Depth target 135 deg: bottom 130 matches. Ascent 200 -> 500 ms = 300 ms is below 400 -> too fast.
         val template = SquatTemplate("unit-tpl", TemplateStatus.PERSONAL, ObservedSide.LEFT, 135.0,
             1L..5000L, 400L..5000L, 3, "unit")
-        val analyzer = BaselineMotionAnalyzer(config, quality, ObservedSide.LEFT, { reference(it) },
+        val analyzer = BaselineMotionAnalyzer(config, quality, { reference(it) },
             assessor = CycleAssessor(template))
         val signals = listOf(170.0, 145.0, 130.0, 136.0, 140.0, 165.0)
             .flatMapIndexed { i, angle -> analyzer.analyze(pose(angle, i * 100L)) }
@@ -84,7 +84,7 @@ class BaselineMotionAnalyzerTest {
     }
 
     @Test fun tolerantPolicySkipsShortMissingJointRunWithoutSignals() {
-        val analyzer = BaselineMotionAnalyzer(config.copy(maxGapMs = 600), quality, ObservedSide.LEFT,
+        val analyzer = BaselineMotionAnalyzer(config.copy(maxGapMs = 600), quality,
             StandingReferenceProvider { reference(it) }, MissingDataConfig(300))
         analyzer.analyze(pose(170.0, 0))
         analyzer.analyze(pose(145.0, 100))
@@ -98,7 +98,7 @@ class BaselineMotionAnalyzerTest {
     }
 
     @Test fun tolerantPolicyStillClosesAfterLongMissingRun() {
-        val analyzer = BaselineMotionAnalyzer(config.copy(maxGapMs = 600), quality, ObservedSide.LEFT,
+        val analyzer = BaselineMotionAnalyzer(config.copy(maxGapMs = 600), quality,
             StandingReferenceProvider { reference(it) }, MissingDataConfig(300))
         analyzer.analyze(pose(170.0, 0))
         assertEquals(emptyList<AnalysisSignal>(), analyzer.analyze(pose(ms = 300, status = PoseStatus.NO_POSE)))
@@ -134,7 +134,6 @@ class BaselineMotionAnalyzerTest {
         val providers = listOf<StandingReferenceProvider>(
             StandingReferenceProvider { null },
             StandingReferenceProvider { reference(it).copy(token = token.copy(engineGeneration = 2)) },
-            StandingReferenceProvider { reference(it).copy(side = ObservedSide.RIGHT) },
             StandingReferenceProvider { reference(it).copy(widthPx = 999) },
             StandingReferenceProvider { reference(it).copy(rotationDegrees = 90) },
         )

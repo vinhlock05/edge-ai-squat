@@ -9,7 +9,6 @@ import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureExtractor
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureQualityConfig
-import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
 import vn.edu.se405.edgeaisquat.domain.feature.StandingReference
 import vn.edu.se405.edgeaisquat.domain.session.AnalysisSignal
 import vn.edu.se405.edgeaisquat.domain.session.AnalyzerLossReason
@@ -30,7 +29,6 @@ import vn.edu.se405.edgeaisquat.domain.session.isUsable
 class P1MotionAnalyzer(
     private val config: P1Config,
     quality: FeatureQualityConfig,
-    private val side: ObservedSide,
     private val references: StandingReferenceProvider,
     private val missingData: MissingDataConfig = MissingDataConfig.STRICT,
     /** C1/C2 at the end of each repetition; null = no template, so no assessment. */
@@ -85,6 +83,8 @@ class P1MotionAnalyzer(
             PoseStatus.SUCCESS -> Unit
         }
         val reference = references.referenceFor(observation) ?: return lost(AnalyzerLossReason.INVALID_FEATURE)
+        // The leg comes from calibration (DV14) and is fixed for the bound reference.
+        val side = reference.side
         if (!reference.matches(observation.metadata, side) ||
             (boundReference != null && boundReference != reference)) {
             return lost(AnalyzerLossReason.INVALID_FEATURE)

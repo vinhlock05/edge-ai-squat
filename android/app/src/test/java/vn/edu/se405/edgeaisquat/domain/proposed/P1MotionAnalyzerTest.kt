@@ -33,7 +33,7 @@ class P1MotionAnalyzerTest {
         maxObservationContributionMs = 100, maxAngleVelocityDegPerSecond = 900.0, maxGapMs = 600)
 
     private fun analyzer(missing: MissingDataConfig = MissingDataConfig(300)) = P1MotionAnalyzer(
-        config, quality, ObservedSide.LEFT,
+        config, quality,
         StandingReferenceProvider { StandingReference(it.metadata.token, ObservedSide.LEFT, 1000, 1000, 0, 400.0) },
         missing,
     )
@@ -67,9 +67,9 @@ class P1MotionAnalyzerTest {
         val template = SquatTemplate("unit-tpl", TemplateStatus.PERSONAL, ObservedSide.LEFT, 128.0,
             1L..5000L, 1L..5000L, 3, "unit")
         val refs = StandingReferenceProvider { StandingReference(it.metadata.token, ObservedSide.LEFT, 1000, 1000, 0, 400.0) }
-        val p1 = P1MotionAnalyzer(config, quality, ObservedSide.LEFT, refs, MissingDataConfig(300), CycleAssessor(template))
+        val p1 = P1MotionAnalyzer(config, quality, refs, MissingDataConfig(300), CycleAssessor(template))
         val b0 = BaselineMotionAnalyzer(BaselineConfig("unit", 1.0, 160.0, 150.0, 5.0, 8.0, 600),
-            quality, ObservedSide.LEFT, refs, MissingDataConfig(300), CycleAssessor(template))
+            quality, refs, MissingDataConfig(300), CycleAssessor(template))
         val angles = listOf(170.0, 155.0, 140.0, 125.0, 132.0, 145.0, 165.0, 170.0)
         fun outcomes(a: vn.edu.se405.edgeaisquat.domain.session.LiveMotionAnalyzer) =
             angles.flatMapIndexed { i, angle -> a.analyze(pose(angle, i * 100L)) }

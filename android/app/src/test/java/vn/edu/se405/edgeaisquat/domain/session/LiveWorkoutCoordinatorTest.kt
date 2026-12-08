@@ -19,6 +19,7 @@ import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureExtractor
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureQualityConfig
 import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
+import vn.edu.se405.edgeaisquat.domain.feature.SideChoice
 import vn.edu.se405.edgeaisquat.domain.feature.StandingCalibration
 
 /** Synthetic side-view poses, 100 ms apart. Thresholds are unit-test values only. */
@@ -29,7 +30,7 @@ class LiveWorkoutCoordinatorTest {
     private val coordinator = LiveWorkoutCoordinator(
         SessionController("s"),
         StandingCalibration(FeatureExtractor(quality), ObservedSide.LEFT, 3, minStandingKneeDeg = 160.0),
-        { refs -> BaselineMotionAnalyzer(b0, quality, ObservedSide.LEFT, refs, MissingDataConfig(300)) },
+        { refs -> BaselineMotionAnalyzer(b0, quality, refs, MissingDataConfig(300)) },
         { batch, _ -> outputs.addAll(batch) },
     )
     private var clock = 0L
@@ -91,7 +92,7 @@ class LiveWorkoutCoordinatorTest {
         val local = LiveWorkoutCoordinator(
             SessionController("s2"),
             StandingCalibration(FeatureExtractor(quality), ObservedSide.LEFT, 3, minStandingKneeDeg = 160.0),
-            { refs -> BaselineMotionAnalyzer(b0, quality, ObservedSide.LEFT, refs, MissingDataConfig(300), CycleAssessor(template)) },
+            { refs -> BaselineMotionAnalyzer(b0, quality, refs, MissingDataConfig(300), CycleAssessor(template)) },
             sink,
         )
         var t = 0L
@@ -169,5 +170,65 @@ class LiveWorkoutCoordinatorTest {
     @Test fun finishClosesSession() {
         calibrateAndStart()
         assertEquals(SessionState.FINISHED, coordinator.finish().state)
+    }
+
+    /** Both legs drawn; the right leg is clear, the left one below the visibility gate (DV14). */
+    private fun rightSideSession(template: SquatTemplate?, chosen: MutableList<SideChoice>): Pair<LiveWorkoutCoordinator, (Double) -> LiveSnapshot> {
+        val local = LiveWorkoutCoordinator(
+            SessionController("s-right"),
+            StandingCalibration.autoSide(FeatureExtractor(quality), 3, minStandingKneeDeg = 160.0, minSideDifference = .10),
+            { refs -> BaselineMotionAnalyzer(b0, quality, refs, MissingDataConfig(300), template?.let(::CycleAssessor)) },
+            object : LiveOutputSink {
+                override fun deliver(outputs: List<PipelineOutput>, snapshot: SessionSnapshot) {}
+                override fun onSideChosen(choice: SideChoice) { chosen += choice }
+            },
+        )
+        var t = 0L
+        fun send(angle: Double): LiveSnapshot {
+            t += 100
+            val token = requireNotNull(local.currentToken())
+            val r = Math.toRadians(angle)
+            fun leg(side: ObservedSide, v: Float) = listOf(
+                PoseLandmark(side.shoulder, .5f, .2f, 0f, v, null), PoseLandmark(side.hip, .5f, .4f, 0f, v, null),
+                PoseLandmark(side.knee, .5f, .6f, 0f, v, null),
+                PoseLandmark(side.ankle, (.5 + .2 * sin(r)).toFloat(), (.6 - .2 * cos(r)).toFloat(), 0f, v, null),
+            )
+            return local.onPose(PoseObservation(FrameMetadata(token, t, t, "cam", t, t, 1000, 1000, 0), t + 1,
+                leg(ObservedSide.LEFT, .4f) + leg(ObservedSide.RIGHT, .98f), PoseStatus.SUCCESS))
+        }
+        return local to ::send
+    }
+
+    @Test fun rightLegSessionCalibratesOnTheRightAndCounts() {
+        val chosen = mutableListOf<SideChoice>()
+        val (local, send) = rightSideSession(null, chosen)
+        repeat(5) { send(175.0) }
+        assertEquals(SessionState.READY, local.snapshot().state)
+        assertEquals(ObservedSide.RIGHT, local.snapshot().side?.side)
+        local.start()
+        assertEquals(1, squat.map { send(requireNotNull(it)) }.last().completedRepetitions)
+        // Reported once to the sink (stored with the session), not per frame.
+        assertEquals(listOf(ObservedSide.RIGHT), chosen.map { it.side })
+    }
+
+    @Test fun templateFromTheOtherSideIsNotScored() {
+        val left = SquatTemplate("tpl-left", TemplateStatus.PERSONAL, ObservedSide.LEFT, 125.0, 1L..5000L, 1L..5000L, 3, "unit")
+        val (local, send) = rightSideSession(left, mutableListOf())
+        repeat(5) { send(175.0) }
+        local.start()
+        val rep = requireNotNull(squat.map { send(requireNotNull(it)) }.last().lastRep)
+        assertEquals(1, rep.ordinal)
+        assertNull(rep.depth)
+        assertNull(rep.tempo)
+    }
+
+    @Test fun templateFromTheSameSideIsScored() {
+        val right = SquatTemplate("tpl-right", TemplateStatus.PERSONAL, ObservedSide.RIGHT, 125.0, 1L..5000L, 1L..5000L, 3, "unit")
+        val (local, send) = rightSideSession(right, mutableListOf())
+        repeat(5) { send(175.0) }
+        local.start()
+        val rep = requireNotNull(squat.map { send(requireNotNull(it)) }.last().lastRep)
+        assertEquals(AssessmentResult.DEVIATION, rep.depth?.result)
+        assertEquals(AssessmentResult.MATCH, rep.tempo?.result)
     }
 }

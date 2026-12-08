@@ -569,7 +569,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                     activeTemplate = activeTemplate,
                     templateLocked = live?.state == SessionState.ACTIVE || sessionHasReps,
                     onUseAsTemplate = { record ->
-                        val built = TemplateStore.fromSession(record, DemoConfigs.side)
+                        val built = TemplateStore.fromSession(record, vn.edu.se405.edgeaisquat.domain.feature.ObservedSide.LEFT)
                         if (built == null) historyError = "Phiên cần ít nhất 3 lần hoàn tất có số đo." else changeTemplate(built)
                     },
                     onClearTemplate = { changeTemplate(null) },

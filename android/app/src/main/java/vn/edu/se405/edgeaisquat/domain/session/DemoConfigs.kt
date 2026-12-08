@@ -5,7 +5,6 @@ import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
 import vn.edu.se405.edgeaisquat.domain.baseline.BaselineConfig
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureExtractor
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureQualityConfig
-import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
 import vn.edu.se405.edgeaisquat.domain.feature.StandingCalibration
 import vn.edu.se405.edgeaisquat.domain.proposed.P1Config
 import vn.edu.se405.edgeaisquat.domain.proposed.P1MotionAnalyzer
@@ -21,9 +20,15 @@ object DemoConfigs {
     const val STATUS = "NOT_LOCKED"
 
     val quality = FeatureQualityConfig(minVisibility = .5f, minPresence = null, minVectorLengthPx = 1.0)
-    val side = ObservedSide.LEFT
     val missingData = MissingDataConfig(maxTolerableGapMs = 400)
     const val CALIBRATION_SAMPLES = 6
+
+    /**
+     * DV14: the leg is chosen per session during calibration (mean hip/knee/ankle visibility
+     * over the first [CALIBRATION_SAMPLES] pose frames). Below this difference LEFT is kept.
+     * Set by hand after the T1 error analysis, not tuned on any split: post-hoc, NOT_LOCKED.
+     */
+    const val SIDE_MIN_VISIBILITY_DIFFERENCE = 0.10
 
     /**
      * v2: on pilot poses the projected standing knee angle peaks around 150–165°, and the
@@ -63,9 +68,13 @@ object DemoConfigs {
         )
     }
 
-    fun calibration() = StandingCalibration(FeatureExtractor(quality), side, CALIBRATION_SAMPLES, b0.standingEnterDeg)
+    fun calibration() = StandingCalibration.autoSide(FeatureExtractor(quality), CALIBRATION_SAMPLES, b0.standingEnterDeg,
+        SIDE_MIN_VISIBILITY_DIFFERENCE)
 
-    /** [template] enables C1/C2 with the same rule for both methods; null = not assessed. */
+    /**
+     * [template] enables C1/C2 with the same rule for both methods; null = not assessed. The
+     * analyzers read the leg of the calibrated reference; a template from the other leg is not scored.
+     */
     fun analyzerFactory(
         method: AnalysisMethod,
         p1Config: P1Config = p1,
@@ -73,8 +82,8 @@ object DemoConfigs {
     ): (StandingReferenceProvider) -> LiveMotionAnalyzer {
         val assessor = template?.let(::CycleAssessor)
         return when (method) {
-            AnalysisMethod.B0 -> { refs -> BaselineMotionAnalyzer(b0, quality, side, refs, missingData, assessor) }
-            AnalysisMethod.P1 -> { refs -> P1MotionAnalyzer(p1Config, quality, side, refs, missingData, assessor) }
+            AnalysisMethod.B0 -> { refs -> BaselineMotionAnalyzer(b0, quality, refs, missingData, assessor) }
+            AnalysisMethod.P1 -> { refs -> P1MotionAnalyzer(p1Config, quality, refs, missingData, assessor) }
         }
     }
 
