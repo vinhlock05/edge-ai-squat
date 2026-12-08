@@ -1,0 +1,15 @@
+clip_id,reference_completed_reps,label_status
+subject_018_squat_bad_side,12,VALIDATED
+subject_018_squat_good_side,15,VALIDATED
+subject_019_squat_bad_side,7,VALIDATED
+subject_019_squat_good_side,10,VALIDATED
+subject_020_squat_bad_side,12,VALIDATED
+subject_020_squat_good_side,15,VALIDATED
+subject_021_squat_bad_side,16,VALIDATED
+subject_021_squat_good_side,1,VALIDATED
+subject_022_squat_bad_side,16,VALIDATED
+subject_022_squat_good_side,14,VALIDATED
+subject_023_squat_good_side,16,VALIDATED
+subject_024_squat_bad_side,11,VALIDATED
+subject_024_squat_good_side,10,VALIDATED
+subject_026_squat_good_side,12,VALIDATED
