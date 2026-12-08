@@ -157,6 +157,24 @@ class ManifestTest(unittest.TestCase):
             with self.assertRaisesRegex(replay.ReplayError, "unknown_split"):
                 replay.pick_pilot("side", dataset, manifest, split, "development")
 
+    def test_own_split_takes_only_own_subjects_outside_the_dataset_split(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            dataset, clip, manifest, split = self.make_fixture(temporary)
+            rows = manifest.read_text(encoding="utf-8")
+            # A dataset subject is never an own clip, even if its row says "own".
+            manifest.write_text(rows.replace(",pilot", ",own"), encoding="utf-8")
+            with self.assertRaisesRegex(replay.ReplayError, "not_eligible"):
+                replay.pick_pilot("side", dataset, manifest, split, "own")
+            manifest.write_text(rows.replace("subject_001,", "own_loc,").replace(",pilot", ",own"), encoding="utf-8")
+            selected, row, _ = replay.pick_pilot("side", dataset, manifest, split, "own")
+            self.assertEqual(clip.resolve(), selected)
+            self.assertEqual("own_loc", row["subjectId"])
+            with self.assertRaisesRegex(replay.ReplayError, "not_eligible"):
+                replay.pick_pilot("side", dataset, manifest, split, "test")
+            clip.write_bytes(b"modified")
+            with self.assertRaisesRegex(replay.ReplayError, "hash_or_size"):
+                replay.pick_pilot("side", dataset, manifest, split, "own")
+
     def test_rejects_split_overlap_and_nonpilot_id(self):
         with tempfile.TemporaryDirectory() as temporary:
             dataset, _, manifest, split = self.make_fixture(temporary)

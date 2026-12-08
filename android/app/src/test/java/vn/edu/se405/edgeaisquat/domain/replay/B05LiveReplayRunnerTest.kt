@@ -140,8 +140,9 @@ class B05LiveReplayRunnerTest {
         }
         require(inputs.isNotEmpty()) { "No $prefix* inputs" }
         // B05_REPLAY_SPLIT=test replays the held-out test clips; only after parameters were locked (tag).
+        // B05_REPLAY_SPLIT=own replays self-recorded clips (research/pose/prepare_own_clip.py).
         val split = System.getenv("B05_REPLAY_SPLIT") ?: "pilot"
-        require(split in setOf("pilot", "test")) { "unknown split" }
+        require(split in SELECTION_FILES) { "unknown split" }
         val allow = selectionAllowlist(repo, split)
         Files.createDirectory(output)
         val methods: Map<String, (vn.edu.se405.edgeaisquat.domain.session.SessionController) -> LiveWorkoutCoordinator> =
@@ -200,9 +201,17 @@ class B05LiveReplayRunnerTest {
 
     /** Clip → video hash of one split, from its tracked selection file (same rule as B03 runner). */
     private fun selectionAllowlist(repo: Path, split: String): Map<String, String> {
-        val rows = Files.readAllLines(repo.resolve("experiments/protocols/${split}_multiview_selection.csv"))
+        val rows = Files.readAllLines(repo.resolve("experiments/protocols/${SELECTION_FILES.getValue(split)}"))
         require(rows.first() == "subjectId,exercise,sourceQuality,sourceView,relativePath,bytes,sha256,usage,visualReview,annotationStatus")
         return rows.drop(1).map { it.split(',') }.filter { it.size == 10 && it[7] == split && it[3] == "side" }
             .associate { it[4].substringAfterLast('/').removeSuffix(".mp4") to it[6] }
+    }
+
+    private companion object {
+        val SELECTION_FILES = mapOf(
+            "pilot" to "pilot_multiview_selection.csv",
+            "test" to "test_multiview_selection.csv",
+            "own" to "own_side_selection.csv",
+        )
     }
 }
