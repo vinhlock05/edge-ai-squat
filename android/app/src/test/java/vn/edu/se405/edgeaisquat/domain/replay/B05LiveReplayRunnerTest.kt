@@ -1,0 +1,154 @@
+package vn.edu.se405.edgeaisquat.domain.replay
+
+import com.google.gson.GsonBuilder
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.time.Instant
+import kotlin.math.cos
+import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import vn.edu.se405.edgeaisquat.domain.contract.PoseLandmark
+import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
+import vn.edu.se405.edgeaisquat.domain.session.AnalysisMethod
+import vn.edu.se405.edgeaisquat.domain.session.DemoConfigs
+import vn.edu.se405.edgeaisquat.domain.session.LiveWorkoutCoordinator
+
+/**
+ * B05: replay B0 and P1 (plus P1 ablations) through the live path on identical poses and
+ * source timestamps. Synthetic tests always run; the pilot runner is opt-in and writes to
+ * gitignored data/processed. Neither produces accuracy: there are no reference labels here.
+ */
+class B05LiveReplayRunnerTest {
+    private fun syntheticPoses(angles: List<Double?>, periodMs: Long = 33): List<ReplayPose> =
+        angles.mapIndexed { i, angle ->
+            val ms = i * periodMs
+            if (angle == null) ReplayPose(i.toLong(), ms, 1000, 1000, 0, PoseStatus.NO_POSE, emptyList())
+            else {
+                val r = Math.toRadians(angle)
+                fun p(k: Int, x: Double, y: Double) = PoseLandmark(k, x.toFloat(), y.toFloat(), 0f, 1f, null)
+                ReplayPose(i.toLong(), ms, 1000, 1000, 0, PoseStatus.SUCCESS,
+                    listOf(p(11, .5, .2), p(23, .5, .4), p(25, .5, .6), p(27, .5 + .2 * sin(r), .6 - .2 * cos(r))))
+            }
+        }
+
+    private fun replay(method: AnalysisMethod, poses: List<ReplayPose>) =
+        LiveReplayRunner.run(poses, "synthetic") { DemoConfigs.coordinator(it, method) }
+
+    private val standing = List(20) { 175.0 }
+    private val squat = listOf(175.0, 170.0, 160.0, 150.0, 140.0, 130.0, 120.0, 110.0, 100.0, 95.0, 95.0, 100.0,
+        110.0, 120.0, 130.0, 140.0, 150.0, 160.0, 170.0, 175.0, 175.0, 175.0, 175.0, 175.0)
+
+    @Test fun bothMethodsCountCleanSyntheticSquatsOnSameInput() {
+        val poses = syntheticPoses(standing + squat + squat + standing)
+        val b0 = replay(AnalysisMethod.B0, poses)
+        val p1 = replay(AnalysisMethod.P1, poses)
+        assertEquals(2, b0.completed)
+        assertEquals(2, p1.completed)
+        assertEquals(b0.frames.map { it.sourceMs }, p1.frames.map { it.sourceMs })
+        assertEquals(poses.size, b0.csvRows().size)
+    }
+
+    @Test fun briefDipIsCountedByB0ButNotByP1() {
+        // ~100 ms dip: B0's fixed EMA crosses its thresholds; P1 (Δt-EMA + dwell) does not.
+        val dip = listOf(175.0, 100.0, 100.0, 100.0, 175.0, 175.0, 175.0, 175.0, 175.0, 175.0)
+        val poses = syntheticPoses(standing + dip + standing)
+        assertEquals(1, replay(AnalysisMethod.B0, poses).completed)
+        assertEquals(0, replay(AnalysisMethod.P1, poses).completed)
+    }
+
+    @Test fun repetitionOpenAtEndOfInputIsNotCounted() {
+        val poses = syntheticPoses(standing + squat.take(10))
+        val result = replay(AnalysisMethod.B0, poses)
+        assertEquals(0, result.completed)
+        assertEquals(1, result.openAtEndOfInput)
+    }
+
+    @Test fun everyInputFrameIsFedOnACleanRun() {
+        val poses = syntheticPoses(standing + squat + listOf(null, null) + squat + standing)
+        val result = replay(AnalysisMethod.P1, poses)
+        assertEquals(0, result.framesNotFed)
+        assertTrue(result.fedAllInput)
+        assertEquals(poses.size, result.frames.size)
+    }
+
+    @Test fun framesTheSessionCannotTakeAreCountedNotSilentlyDropped() {
+        // A finished session has no token: nothing can be fed, and the result must say so.
+        val poses = syntheticPoses(standing + squat)
+        val result = LiveReplayRunner.run(poses, "synthetic") {
+            DemoConfigs.coordinator(it, AnalysisMethod.B0).also { c -> c.finish() }
+        }
+        assertEquals(poses.size, result.framesNotFed)
+        assertEquals(false, result.fedAllInput)
+        assertTrue(result.frames.isEmpty())
+        assertEquals(0, result.completed)
+    }
+
+    @Test fun runPilotWhenExplicitlyRequested() {
+        assumeTrue(System.getenv("B05_REPLAY_RUN_ID") != null)
+        val runId = System.getenv("B05_REPLAY_RUN_ID")
+        require(runId.matches(Regex("[a-zA-Z0-9_-]{1,80}")))
+        val repo = Paths.get(System.getenv("B05_REPLAY_REPO") ?: error("Set B05_REPLAY_REPO")).toRealPath()
+        val processed = repo.resolve("data/processed").toRealPath()
+        val output = processed.resolve("b05_$runId")
+        val inputs = Files.list(processed).use { s ->
+            s.filter { Files.isDirectory(it) && it.fileName.toString().startsWith("b01_pilot_full_") }.sorted().toList()
+        }
+        require(inputs.isNotEmpty()) { "No b01_pilot_full_* inputs" }
+        val allow = pilotAllowlist(repo)
+        Files.createDirectory(output)
+        val methods: Map<String, (vn.edu.se405.edgeaisquat.domain.session.SessionController) -> LiveWorkoutCoordinator> =
+            linkedMapOf<String, (vn.edu.se405.edgeaisquat.domain.session.SessionController) -> LiveWorkoutCoordinator>(
+                "B0" to { s -> DemoConfigs.coordinator(s, AnalysisMethod.B0) },
+            ).apply {
+                DemoConfigs.p1Ablations.forEach { (key, cfg) ->
+                    put(key) { s -> LiveWorkoutCoordinator(s, DemoConfigs.calibration(), DemoConfigs.analyzerFactory(AnalysisMethod.P1, cfg)) }
+                }
+            }
+        val summary = StringBuilder("run_id,clip_id,method_key,method_id,frames,completed,interrupted,open_at_end_of_input,frames_not_fed,frames_sha256,model_sha256\n")
+        val clips = mutableListOf<Map<String, Any?>>()
+        for (dir in inputs) {
+            val input = B01ReplayInput.read(dir, allow)
+            val poses = input.frames.map {
+                ReplayPose(it.id, it.sourceMs, it.width, it.height, input.rotation, it.status, it.landmarks)
+            }
+            clips.add(mapOf("clipId" to input.clipId, "inputDir" to dir.fileName.toString(),
+                "framesSha256" to input.framesHash, "modelSha256" to input.modelHash, "frames" to poses.size))
+            for ((key, factory) in methods) {
+                val result = LiveReplayRunner.run(poses, "b01:${input.framesHash}", factory)
+                val methodDir = output.resolve(input.clipId).resolve(key)
+                Files.createDirectories(methodDir)
+                Files.write(methodDir.resolve("frames.csv"), listOf(LiveReplayResult.CSV_HEADER) + result.csvRows())
+                summary.append(listOf(runId, input.clipId, key, result.methodId, poses.size, result.completed,
+                    result.interrupted, result.openAtEndOfInput, result.framesNotFed, input.framesHash, input.modelHash)
+                    .joinToString(",")).append('\n')
+            }
+        }
+        Files.write(output.resolve("summary.csv"), summary.toString().toByteArray())
+        val manifest = linkedMapOf<String, Any?>(
+            "schema" to "b05-live-replay-v1", "createdUtc" to Instant.now().toString(), "runId" to runId,
+            "split" to "pilot", "splitStatus" to "PROPOSED_NOT_LOCKED", "configStatus" to DemoConfigs.STATUS,
+            "gitCommit" to System.getenv("B05_GIT_COMMIT"), "methods" to methods.keys.toList(),
+            "b0Config" to DemoConfigs.b0, "p1Configs" to DemoConfigs.p1Ablations, "missingData" to DemoConfigs.missingData,
+            "calibrationSamples" to DemoConfigs.CALIBRATION_SAMPLES, "clips" to clips,
+            "groundTruthUsed" to false, "c1c2Assessed" to false,
+            "note" to "Same poses and source timestamps for every method. Counts are not accuracy: no reference labels.",
+        )
+        Files.newBufferedWriter(output.resolve("manifest.json")).use {
+            GsonBuilder().setPrettyPrinting().serializeNulls().create().toJson(manifest, it)
+        }
+        println("B05 replay output: $output")
+        assertTrue(Files.exists(output.resolve("summary.csv")))
+    }
+
+    /** Pilot clip → video hash, from the tracked selection file (same rule as B03 runner). */
+    private fun pilotAllowlist(repo: Path): Map<String, String> {
+        val rows = Files.readAllLines(repo.resolve("experiments/protocols/pilot_multiview_selection.csv"))
+        require(rows.first() == "subjectId,exercise,sourceQuality,sourceView,relativePath,bytes,sha256,usage,visualReview,annotationStatus")
+        return rows.drop(1).map { it.split(',') }.filter { it.size == 10 && it[7] == "pilot" && it[3] == "side" }
+            .associate { it[4].substringAfterLast('/').removeSuffix(".mp4") to it[6] }
+    }
+}
