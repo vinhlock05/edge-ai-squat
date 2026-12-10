@@ -51,9 +51,13 @@ adb install -r android\app\build\outputs\apk\debug\app-debug.apk
 | 6 | Bấm Home rồi mở lại app | Tạm dừng. Khi quay lại thì hiệu chỉnh lại và tự tiếp tục |
 | 7 | Bấm "Kết thúc phiên và lưu", rồi "Xem lịch sử phiên" | Phiên vừa tập: phương pháp, số lần, các lần gián đoạn và thời điểm |
 | 8 | Bấm "Đổi sang P1", lặp bước 2–3 | Phiên mới dùng P1 (`P1:demo-p1-v2`). Nút đổi chỉ hiện khi phiên chưa có lần squat nào; nếu đã tập thì phải kết thúc phiên trước, nên không mất phiên vì bấm nhầm |
+| 9 | Mở lịch sử, bấm vào phiên có ≥ 3 lần chuẩn, chọn "Dùng phiên này làm mẫu" | Hiện "Mẫu cá nhân (n lần): gối ≤ …° · xuống …s · lên …s". Phiên mới bắt đầu, có mẫu |
+| 10 | Tập: 1 lần giống mẫu, 1 lần **nông**, 1 lần **xuống rất nhanh**, 1 lần **đứng lên rất chậm** | Mỗi lần hiện "Lần #k: gối …° · xuống …s · lên …s · C1 … · C2 …". Nói: lần nông → "Xuống sâu hơn."; xuống nhanh → "Xuống chậm lại."; lên chậm → "Đứng lên nhanh hơn một chút."; lần giống mẫu thì không nói gì thêm |
+
+**Thu dữ liệu đánh giá C1/C2 (khi tập thử có chủ đích):** trước mỗi lần, một người khác ghi nhãn dự định (`chuẩn`/`nông`/`nhanh`/`chậm`) vào giấy, không nhìn màn hình. Sau phiên, so nhãn với C1/C2 trong lịch sử. Các lần dùng làm mẫu không được tính vào đánh giá.
 
 **Nói rõ khi trình bày:**
-- C1/C2 đang là UNKNOWN vì chưa có mẫu mục tiêu đã kiểm định.
+- C1/C2 chỉ có khi đã chọn mẫu, và mẫu là **mẫu cá nhân** (`PERSONAL`, DV12) của chính người tập, chưa kiểm định. Không có mẫu thì C1/C2 là UNKNOWN.
 - Ngưỡng là cấu hình demo `NOT_LOCKED`.
 - So sánh B0/P1 hiện chỉ là số đếm trên pilot, chưa có độ chính xác vì chưa có nhãn.
 
