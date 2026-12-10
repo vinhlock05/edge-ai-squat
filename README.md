@@ -2,7 +2,23 @@
 
 Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ camera nhìn nghiêng, suy luận tại điện thoại và phản hồi bằng hình ảnh, âm thanh. Dự án dùng chung hướng nghiên cứu với seminar SE400 về Edge Computing with AI và phát triển phần ứng dụng cho SE405.
 
-**Ngày khởi tạo tài liệu: 21/10/2026.** Repo hiện có app Android xem camera/pose, lõi điều phối phiên, replay B0 và thành phần xử lý thời gian thử nghiệm. Chưa có luồng squat tích hợp hoàn chỉnh, mô hình tự huấn luyện hay kết quả benchmark chính thức.
+**Ngày khởi tạo tài liệu: 21/10/2026.**
+
+**Cập nhật 28/11/2026:**
+- App đã có luồng live camera → MediaPipe Full/CPU → hiệu chỉnh → B0 hoặc P1 → phản hồi trung tính và âm thanh → lịch sử phiên.
+- Có chính sách thiếu dữ liệu 3 mức, phục hồi không nối chu kỳ dở, và replay B0/P1 trên cùng dữ liệu.
+- **Chưa có:** C1/C2 (luôn UNKNOWN), nhãn để tính độ chính xác, benchmark chính thức, mô hình tự huấn luyện.
+
+## Demo nhanh
+
+- [Runbook build, chạy và demo](docs/26_RUNBOOK_DEMO.md)
+- [Trạng thái và bằng chứng](docs/27_TRANG_THAI_BANG_CHUNG.md): PASS / NOT_RUN / DIAGNOSTIC
+- [Các điểm lệch thiết kế so với GĐ2/GĐ3](docs/DESIGN_DEVIATIONS.md)
+- Tài liệu từng task:
+  - [A05 điều phối và thiếu dữ liệu](docs/14_A05_DIEU_PHOI.md)
+  - [B04 P1 live](docs/22_B04_P1_LIVE.md)
+  - [C03 phản hồi](docs/24_C03_FEEDBACK.md)
+  - [C04 lịch sử](docs/25_C04_HISTORY.md)
 
 ## Bắt đầu đọc
 
