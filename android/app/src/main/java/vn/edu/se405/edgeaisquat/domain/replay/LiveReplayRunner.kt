@@ -5,6 +5,7 @@ import vn.edu.se405.edgeaisquat.domain.contract.MotionPhase
 import vn.edu.se405.edgeaisquat.domain.contract.PoseLandmark
 import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
+import vn.edu.se405.edgeaisquat.domain.feature.SideChoice
 import vn.edu.se405.edgeaisquat.domain.session.LiveMessage
 import vn.edu.se405.edgeaisquat.domain.session.LiveWorkoutCoordinator
 import vn.edu.se405.edgeaisquat.domain.session.RepReport
@@ -50,6 +51,8 @@ data class LiveReplayResult(
     val framesNotFed: Int = 0,
     /** Completed repetitions in order, with measurements and C1/C2 (null = no template). */
     val reps: List<ReplayRep> = emptyList(),
+    /** The leg calibration chose, as in the app (DV14); null if it never chose one. */
+    val side: SideChoice? = null,
 ) {
     val fedAllInput: Boolean get() = framesNotFed == 0
 
@@ -121,6 +124,7 @@ object LiveReplayRunner {
             openAtEndOfInput = after.interruptedRepetitions - beforeFinish.interruptedRepetitions,
             framesNotFed = notFed,
             reps = reps.toList(),
+            side = after.side,
         )
     }
 }

@@ -13,6 +13,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import vn.edu.se405.edgeaisquat.domain.contract.PoseLandmark
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
+import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
+import vn.edu.se405.edgeaisquat.domain.feature.SideReason
 import vn.edu.se405.edgeaisquat.domain.session.AnalysisMethod
 import vn.edu.se405.edgeaisquat.domain.session.DemoConfigs
 import vn.edu.se405.edgeaisquat.domain.session.LiveWorkoutCoordinator
@@ -41,6 +43,29 @@ class B05LiveReplayRunnerTest {
     private val standing = List(20) { 175.0 }
     private val squat = listOf(175.0, 170.0, 160.0, 150.0, 140.0, 130.0, 120.0, 110.0, 100.0, 95.0, 95.0, 100.0,
         110.0, 120.0, 130.0, 140.0, 150.0, 160.0, 170.0, 175.0, 175.0, 175.0, 175.0, 175.0)
+
+    /** DV14: right leg toward the camera, left leg hidden (visibility below the gate). */
+    private fun rightLegPoses(angles: List<Double>): List<ReplayPose> = angles.mapIndexed { i, angle ->
+        val r = Math.toRadians(angle)
+        fun leg(side: ObservedSide, v: Float) = listOf(
+            PoseLandmark(side.shoulder, .5f, .2f, 0f, v, null), PoseLandmark(side.hip, .5f, .4f, 0f, v, null),
+            PoseLandmark(side.knee, .5f, .6f, 0f, v, null),
+            PoseLandmark(side.ankle, (.5 + .2 * sin(r)).toFloat(), (.6 - .2 * cos(r)).toFloat(), 0f, v, null),
+        )
+        ReplayPose(i.toLong(), i * 33L, 1000, 1000, 0, PoseStatus.SUCCESS, leg(ObservedSide.LEFT, .4f) + leg(ObservedSide.RIGHT, .97f))
+    }
+
+    @Test fun replayChoosesTheLegLikeTheApp() {
+        val poses = rightLegPoses(standing + squat + squat + standing)
+        for (method in AnalysisMethod.entries) {
+            val result = replay(method, poses)
+            assertEquals(2, result.completed)
+            assertEquals(ObservedSide.RIGHT, result.side?.side)
+            assertEquals(SideReason.CLEARER_SIDE, result.side?.reason)
+        }
+        // Left-only synthetic poses (no right landmarks) keep the left leg.
+        assertEquals(ObservedSide.LEFT, replay(AnalysisMethod.B0, syntheticPoses(standing + squat)).side?.side)
+    }
 
     @Test fun bothMethodsCountCleanSyntheticSquatsOnSameInput() {
         val poses = syntheticPoses(standing + squat + squat + standing)
@@ -115,8 +140,9 @@ class B05LiveReplayRunnerTest {
         }
         require(inputs.isNotEmpty()) { "No $prefix* inputs" }
         // B05_REPLAY_SPLIT=test replays the held-out test clips; only after parameters were locked (tag).
+        // B05_REPLAY_SPLIT=own replays self-recorded clips (research/pose/prepare_own_clip.py).
         val split = System.getenv("B05_REPLAY_SPLIT") ?: "pilot"
-        require(split in setOf("pilot", "test")) { "unknown split" }
+        require(split in SELECTION_FILES) { "unknown split" }
         val allow = selectionAllowlist(repo, split)
         Files.createDirectory(output)
         val methods: Map<String, (vn.edu.se405.edgeaisquat.domain.session.SessionController) -> LiveWorkoutCoordinator> =
@@ -129,6 +155,8 @@ class B05LiveReplayRunnerTest {
             }
         val summary = StringBuilder("run_id,clip_id,method_key,method_id,frames,completed,interrupted,open_at_end_of_input,frames_not_fed,frames_sha256,model_sha256\n")
         val clips = mutableListOf<Map<String, Any?>>()
+        // DV14: which leg calibration chose per clip and method, and why (same rule as the app).
+        val sides = StringBuilder("run_id,clip_id,method_key,side,side_reason,left_mean_visibility,right_mean_visibility,side_frames\n")
         for (dir in inputs) {
             val input = B01ReplayInput.read(dir, allow, split)
             val poses = input.frames.map {
@@ -145,15 +173,21 @@ class B05LiveReplayRunnerTest {
                 summary.append(listOf(runId, input.clipId, key, result.methodId, poses.size, result.completed,
                     result.interrupted, result.openAtEndOfInput, result.framesNotFed, input.framesHash, input.modelHash)
                     .joinToString(",")).append('\n')
+                val side = result.side
+                sides.append(listOf(runId, input.clipId, key, side?.side ?: "", side?.reason ?: "",
+                    side?.leftMeanVisibility ?: "", side?.rightMeanVisibility ?: "", side?.frames ?: "").joinToString(",")).append('\n')
             }
         }
         Files.write(output.resolve("summary.csv"), summary.toString().toByteArray())
+        Files.write(output.resolve("sides.csv"), sides.toString().toByteArray())
         val manifest = linkedMapOf<String, Any?>(
             "schema" to "b05-live-replay-v1", "createdUtc" to Instant.now().toString(), "runId" to runId,
             "split" to split, "inputPrefix" to prefix, "splitStatus" to "PROPOSED_NOT_LOCKED", "configStatus" to DemoConfigs.STATUS,
             "gitCommit" to System.getenv("B05_GIT_COMMIT"), "methods" to methods.keys.toList(),
             "b0Config" to DemoConfigs.b0, "p1Configs" to DemoConfigs.p1Ablations, "missingData" to DemoConfigs.missingData,
             "calibrationSamples" to DemoConfigs.CALIBRATION_SAMPLES, "clips" to clips,
+            "sideSelection" to mapOf("rule" to "auto-visibility-hip-knee-ankle", "frames" to DemoConfigs.CALIBRATION_SAMPLES,
+                "minDifference" to DemoConfigs.SIDE_MIN_VISIBILITY_DIFFERENCE, "fallback" to "LEFT", "perClip" to "sides.csv"),
             "groundTruthUsed" to false, "c1c2Assessed" to false,
             "note" to "Same poses and source timestamps for every method. Counts are not accuracy: no reference labels. " +
                 "reps.csv holds per-rep depth/tempo measurements; C1/C2 are empty (no template in replay).",
@@ -167,9 +201,17 @@ class B05LiveReplayRunnerTest {
 
     /** Clip → video hash of one split, from its tracked selection file (same rule as B03 runner). */
     private fun selectionAllowlist(repo: Path, split: String): Map<String, String> {
-        val rows = Files.readAllLines(repo.resolve("experiments/protocols/${split}_multiview_selection.csv"))
+        val rows = Files.readAllLines(repo.resolve("experiments/protocols/${SELECTION_FILES.getValue(split)}"))
         require(rows.first() == "subjectId,exercise,sourceQuality,sourceView,relativePath,bytes,sha256,usage,visualReview,annotationStatus")
         return rows.drop(1).map { it.split(',') }.filter { it.size == 10 && it[7] == split && it[3] == "side" }
             .associate { it[4].substringAfterLast('/').removeSuffix(".mp4") to it[6] }
+    }
+
+    private companion object {
+        val SELECTION_FILES = mapOf(
+            "pilot" to "pilot_multiview_selection.csv",
+            "test" to "test_multiview_selection.csv",
+            "own" to "own_side_selection.csv",
+        )
     }
 }

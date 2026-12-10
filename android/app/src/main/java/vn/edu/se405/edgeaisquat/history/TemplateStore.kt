@@ -48,12 +48,14 @@ class TemplateStore(private val file: File) {
         }
 
         /**
-         * PERSONAL template from a saved session's completed repetitions. Null when the
-         * session has fewer than [TemplateBuilder.MIN_REFERENCE_REPS] measured repetitions.
+         * PERSONAL template from a saved session's completed repetitions, on the leg that
+         * session read (sessions saved before DV14 read LEFT). Null when the session has fewer
+         * than [TemplateBuilder.MIN_REFERENCE_REPS] measured repetitions.
          */
-        fun fromSession(record: SessionRecord, side: ObservedSide): SquatTemplate? {
+        fun fromSession(record: SessionRecord): SquatTemplate? {
             val reps = record.referenceMeasurements
             if (reps.size < TemplateBuilder.MIN_REFERENCE_REPS) return null
+            val side = record.side?.side ?: ObservedSide.LEFT
             return TemplateBuilder.fromReference("tpl-${record.sessionId.take(70)}", side, reps,
                 "session:${record.sessionId}:${record.methodId}")
         }

@@ -1,5 +1,8 @@
 package vn.edu.se405.edgeaisquat.history
 
+import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
+import vn.edu.se405.edgeaisquat.domain.feature.SideChoice
+import vn.edu.se405.edgeaisquat.domain.feature.SideReason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -78,5 +81,14 @@ class RecorderFeedbackTest {
         assertEquals(mapOf(1 to 500L, 2 to 6000L), record.segmentStarts)
         assertEquals(listOf(SegmentRecord(1, 2000, "LOST")), record.segments)
         assertTrue(requireNotNull(r.finish()).finished)
+    }
+
+    @Test fun chosenSideIsKeptOnTheRecordAndFirstChoiceWins() {
+        val r = recorder()
+        val right = SideChoice(ObservedSide.RIGHT, SideReason.CLEARER_SIDE, .45, .97, 6)
+        r.onSideChosen(right)
+        r.onSideChosen(SideChoice(ObservedSide.LEFT, SideReason.CLEARER_SIDE, .97, .45, 6))
+        assertEquals(right, r.current().side)
+        assertEquals(right, requireNotNull(r.finish()).side)
     }
 }

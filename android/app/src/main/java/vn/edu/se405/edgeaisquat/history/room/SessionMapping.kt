@@ -8,6 +8,8 @@ import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
 import vn.edu.se405.edgeaisquat.domain.assessment.TemplateStatus
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
 import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
+import vn.edu.se405.edgeaisquat.domain.feature.SideChoice
+import vn.edu.se405.edgeaisquat.domain.feature.SideReason
 import vn.edu.se405.edgeaisquat.history.CriterionRecord
 import vn.edu.se405.edgeaisquat.history.FeedbackRecord
 import vn.edu.se405.edgeaisquat.history.RepOutcome
@@ -107,11 +109,27 @@ object SessionMapping {
             .put("methodId", r.methodId)
             .put("configStatus", r.configStatus)
             .put("c1c2Status", r.c1c2Status)
+            .apply { r.side?.let { put("observedSide", sideJson(it)) } }
             .toString()
         val session = WorkoutSessionEntity(sid, r.templateVersionId, r.startedWallMs, r.durationMs, config,
             if (r.finished) FINISHED else IN_PROGRESS)
         return SessionRows(session, segments, reps, assessments, feedback)
     }
+
+    /** DV14: the session's leg and why, kept in the config snapshot (no schema change). */
+    private fun sideJson(c: SideChoice): JSONObject = JSONObject()
+        .put("side", c.side.name)
+        .put("reason", c.reason.name)
+        .put("leftMeanVisibility", c.leftMeanVisibility ?: JSONObject.NULL)
+        .put("rightMeanVisibility", c.rightMeanVisibility ?: JSONObject.NULL)
+        .put("frames", c.frames)
+
+    private fun sideFrom(o: JSONObject): SideChoice = SideChoice(
+        ObservedSide.valueOf(o.getString("side")), SideReason.valueOf(o.getString("reason")),
+        o.optDouble("leftMeanVisibility").takeUnless { it.isNaN() },
+        o.optDouble("rightMeanVisibility").takeUnless { it.isNaN() },
+        o.getInt("frames"),
+    )
 
     private fun assessment(sid: String, rep: RepRecord, criterion: String, c: CriterionRecord, value: Double?, unit: String?) =
         CriterionAssessmentEntity(assessmentId(sid, rep.ordinal, criterion), sid, repetitionId(sid, rep.ordinal), SCOPE_CYCLE,
@@ -147,6 +165,7 @@ object SessionMapping {
             reps.count { it.outcome == RepOutcome.COMPLETED }, reps.count { it.outcome == RepOutcome.INTERRUPTED },
             reps, segments, config.optString("c1c2Status", SessionRecord.NO_TEMPLATE), s.templateVersionId,
             s.completionStatus == FINISHED, feedback, rows.segments.associate { it.ordinal to it.startOffsetMs }, template,
+            config.optJSONObject("observedSide")?.let(::sideFrom),
         )
     }
 }

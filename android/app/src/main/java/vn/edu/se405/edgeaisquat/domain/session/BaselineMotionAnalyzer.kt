@@ -11,7 +11,6 @@ import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureExtractor
 import vn.edu.se405.edgeaisquat.domain.feature.FeatureQualityConfig
-import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
 import vn.edu.se405.edgeaisquat.domain.feature.StandingReference
 
 /** The caller owns calibration and must return a reference valid for this exact token. */
@@ -32,7 +31,6 @@ fun interface StandingReferenceProvider {
 class BaselineMotionAnalyzer(
     private val config: BaselineConfig,
     quality: FeatureQualityConfig,
-    private val side: ObservedSide,
     private val references: StandingReferenceProvider,
     private val missingData: MissingDataConfig = MissingDataConfig.STRICT,
     /** C1/C2 at the end of each repetition; null = no template, so no assessment. */
@@ -85,6 +83,8 @@ class BaselineMotionAnalyzer(
             PoseStatus.SUCCESS -> Unit
         }
         val reference = references.referenceFor(observation) ?: return lost(AnalyzerLossReason.INVALID_FEATURE)
+        // The leg comes from calibration (DV14) and is fixed for the bound reference.
+        val side = reference.side
         if (!reference.matches(observation.metadata, side) ||
             (boundReference != null && boundReference != reference)) {
             return lost(AnalyzerLossReason.INVALID_FEATURE)

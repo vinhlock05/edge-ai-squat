@@ -20,7 +20,7 @@
 | P1 live (EMA Δt, cửa sổ chất lượng, dwell, chặn tốc độ góc) | PASS-JVM | `P1EngineTest`, `P1MotionAnalyzerTest`. Chọn B0/P1 được trên app |
 | Phản hồi trung tính và âm thanh | PASS-JVM | `FeedbackControllerTest`. Có mẫu thì thêm 1 câu sửa độ sâu/nhịp mỗi lần (DV12). Chưa nghe thử khi có người tập |
 | Lịch sử phiên | PASS-JVM | Lưu bằng Room từ 05/12. `RecorderFeedbackTest`, `TemplateHistoryTest`, `HistoryRoomTest`: số đo, C1/C2, lời nhắc từng lần. Chưa thử trên máy với phiên có người tập |
-| C1/C2 theo mẫu cá nhân | PASS-JVM | `SquatAssessmentTest`, analyzer B0/P1, `LiveWorkoutCoordinatorTest`. Mẫu `PERSONAL` (DV12), chưa kiểm định. Không có mẫu thì vẫn UNKNOWN. Chưa chạy trên máy |
+| C1/C2 theo mẫu cá nhân | PASS-JVM | `SquatAssessmentTest`, analyzer B0/P1, `LiveWorkoutCoordinatorTest`. Mẫu `PERSONAL` (DV12), chưa kiểm định. Không có mẫu thì vẫn UNKNOWN. Đã chạy trên máy 10/12 (`docs/30`) |
 | Room 7 bảng theo slide 22 (`docs/10`) | PASS-JVM | `HistoryRoomTest` (Robolectric, CSDL trong bộ nhớ): CASCADE khi xóa phiên, RESTRICT khi xóa mẫu/bài tập còn được dùng, UNIQUE (sessionId, ordinal), FK kết hợp chặn trỏ sang phiên khác, mẫu bất biến (trigger), phiên cũ giữ bản mẫu cũ, chép lịch sử file một lần. Schema xuất ở `android/app/schemas/`. Chưa chạy trên máy |
 | CI | NOT_RUN | Đã cắt khỏi phạm vi mốc demo |
 
@@ -30,8 +30,9 @@
 |---|---|---|
 | T1: B0 so với P1 trên cùng pose/timestamp | DIAGNOSTIC | B05 `pilot_20261128_56d1636` (commit cố định, trùng dev03), 5 clip pilot. Chỉ có số đếm và tỉ lệ UNKNOWN (`docs/23`) |
 | T1 trên tập test có nhãn: MAE số lần | PASS | `docs/29`. 14 video test, 1 người gán nhãn, tham số khóa ở tag `t1-params-locked-20261205`. MAE B0 4,43; P1 4,64 (P1 không tốt hơn B0); chỉ đếm thiếu. 3 video ngược phía chân đều đếm 0 (DV14) |
+| T1 sau khi sửa DV14 (post-hoc) | DIAGNOSTIC | `docs/29`, mục post-hoc. Cùng 14 video, cùng pose và nhãn; chỉ đổi cách chọn chân. MAE B0 1,93; P1 2,07: P1 vẫn không tốt hơn B0. Không thay kết quả khóa. Clip tự quay chân phải (bằng chứng độc lập, 10/12): 2 clip chọn đúng RIGHT, đếm 19/19 cho B0 và P1 |
 | Macro F1 pha, ghép sự kiện, coverage C1/C2 | NOT_RUN | Chưa có nhãn pha/sự kiện. Split vẫn `PROPOSED_NOT_LOCKED` |
-| Độ chính xác C1/C2 (so với nhãn độc lập) | NOT_RUN | Cần buổi tập có chủ đích: lần chuẩn để dựng mẫu, rồi lần nông/nhanh/chậm có nhãn (`docs/26` mục 4) |
+| Độ chính xác C1/C2 (so với nhãn) | DIAGNOSTIC | `docs/30`. Buổi 10/12, 1 người, B0, mẫu cá nhân, 26 lần có nhãn từ video đã che kết quả (người tập tự gán). C1 đúng 21/26: bắt đủ 5 lần nông nhưng báo nông nhầm 5 lần, đều là lần xuống nhanh. C2 đúng 12/21, bỏ sót 6/11 lần nhanh vì biên ±35% rộng |
 | T2: Full so với Lite (chất lượng pose) | DIAGNOSTIC | `docs/28`. 5 clip, 2.359 frame. Coverage, visibility, độ rung, độ lệch Lite–Full. Chưa có PCK so với nhãn tay |
 | T2: Full so với Lite (đếm squat) | DIAGNOSTIC | B05 `pilot_full/lite_20261129_7321a7d`. Bản Full trùng lượt `56d1636`. Chưa có nhãn |
 | T3: độ trễ p50/p95, FPS, frame bỏ | NOT_RUN | Lượt trace 09/11 (p50 96 ms, p95 115 ms, 458 frame) **chỉ là smoke test**, không phải benchmark. App đã chọn được Full/Lite, mỗi model một trace. Thời gian trên PC (`docs/28`) không thay được số trên điện thoại |

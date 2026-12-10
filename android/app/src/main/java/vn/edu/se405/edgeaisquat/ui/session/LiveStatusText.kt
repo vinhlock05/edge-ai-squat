@@ -1,6 +1,10 @@
 package vn.edu.se405.edgeaisquat.ui.session
 
+import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
 import vn.edu.se405.edgeaisquat.domain.contract.MotionPhase
+import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
+import vn.edu.se405.edgeaisquat.domain.feature.SideChoice
+import vn.edu.se405.edgeaisquat.domain.feature.SideReason
 import vn.edu.se405.edgeaisquat.domain.session.LiveMessage
 import vn.edu.se405.edgeaisquat.domain.session.LiveSnapshot
 import vn.edu.se405.edgeaisquat.domain.session.RepReport
@@ -43,4 +47,33 @@ fun lastRepText(rep: RepReport?, hasTemplate: Boolean): String {
     val m = rep?.measurement ?: return if (hasTemplate) "Chưa có lần hoàn tất · đánh giá theo mẫu cá nhân" else criteria
     return "Lần #${rep.ordinal}: gối ${m.minKneeDeg.toInt()}° · xuống ${HistoryText.seconds(m.descentMs)} · " +
         "lên ${HistoryText.seconds(m.ascentMs)} · $criteria"
+}
+
+fun legName(side: ObservedSide): String = when (side) {
+    ObservedSide.LEFT -> "trái"
+    ObservedSide.RIGHT -> "phải"
+}
+
+private fun visibility(v: Double?): String = v?.let { "%.2f".format(java.util.Locale.ROOT, it).replace('.', ',') } ?: "?"
+
+/** Which leg the session reads (DV14) and why, chosen once at calibration. */
+fun sideText(choice: SideChoice?): String {
+    if (choice == null) return "Chân đang đọc: chưa chọn (chọn lúc hiệu chỉnh)"
+    val leg = legName(choice.side)
+    val values = "trái ${visibility(choice.leftMeanVisibility)} · phải ${visibility(choice.rightMeanVisibility)}"
+    return when (choice.reason) {
+        SideReason.FIXED -> "Chân đang đọc: $leg (cố định)"
+        SideReason.CLEARER_SIDE -> "Chân đang đọc: $leg (rõ hơn: $values)"
+        SideReason.SMALL_DIFFERENCE_DEFAULT_LEFT -> "Chân đang đọc: $leg (hai bên rõ gần như nhau: $values)"
+    }
+}
+
+/**
+ * A template built on the other leg is not scored (CycleAssessor gives no C1/C2); say so
+ * instead of leaving C1/C2 silently UNKNOWN. Null when there is nothing to block.
+ */
+fun templateSideBlockText(template: SquatTemplate?, sessionSide: ObservedSide?): String? {
+    if (template == null || sessionSide == null || template.side == sessionSide) return null
+    return "Mẫu C1/C2 dựng từ chân ${legName(template.side)}, phiên này đọc chân ${legName(sessionSide)}: " +
+        "không chấm C1/C2. Quay đúng phía của mẫu, hoặc dựng mẫu mới từ một phiên quay phía này."
 }

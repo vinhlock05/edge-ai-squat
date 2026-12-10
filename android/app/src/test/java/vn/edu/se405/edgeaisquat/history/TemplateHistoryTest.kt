@@ -12,6 +12,8 @@ import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentScope
 import vn.edu.se405.edgeaisquat.domain.contract.SessionToken
 import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
+import vn.edu.se405.edgeaisquat.domain.feature.SideChoice
+import vn.edu.se405.edgeaisquat.domain.feature.SideReason
 import vn.edu.se405.edgeaisquat.domain.session.PipelineOutput
 import vn.edu.se405.edgeaisquat.domain.session.RepReport
 import vn.edu.se405.edgeaisquat.domain.session.SessionEffect
@@ -68,8 +70,10 @@ class TemplateHistoryTest {
     }
 
     @Test fun templateNeedsThreeMeasuredRepsAndRoundTripsThroughTheStore() {
-        assertNull(TemplateStore.fromSession(completedRecord(2), ObservedSide.LEFT))
-        val template = requireNotNull(TemplateStore.fromSession(completedRecord(3), ObservedSide.LEFT))
+        assertNull(TemplateStore.fromSession(completedRecord(2)))
+        val template = requireNotNull(TemplateStore.fromSession(completedRecord(3)))
+        // Sessions from before DV14 have no stored side: the app always read the left leg then.
+        assertEquals(ObservedSide.LEFT, template.side)
         assertEquals(TemplateStatus.PERSONAL, template.status)
         assertEquals(3, template.referenceRepetitions)
         assertEquals("session:s1:B0:demo", template.source)
@@ -83,5 +87,10 @@ class TemplateHistoryTest {
         store.clear()
         assertNull(store.load())
         dir.deleteRecursively()
+    }
+
+    @Test fun templateTakesTheSideTheSessionWasCalibratedOn() {
+        val right = completedRecord(3).copy(side = SideChoice(ObservedSide.RIGHT, SideReason.CLEARER_SIDE, .45, .97, 6))
+        assertEquals(ObservedSide.RIGHT, requireNotNull(TemplateStore.fromSession(right)).side)
     }
 }

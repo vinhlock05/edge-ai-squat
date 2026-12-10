@@ -31,6 +31,8 @@ import vn.edu.se405.edgeaisquat.history.CriterionRecord
 import vn.edu.se405.edgeaisquat.history.RepOutcome
 import vn.edu.se405.edgeaisquat.history.RepRecord
 import vn.edu.se405.edgeaisquat.history.SessionRecord
+import vn.edu.se405.edgeaisquat.ui.session.legName
+import vn.edu.se405.edgeaisquat.ui.session.sideText
 
 /** Text helpers kept pure so they can be unit-tested. */
 object HistoryText {
@@ -79,10 +81,16 @@ object HistoryText {
 
     /** The template version this session was assessed with, even if the active one changed since. */
     fun assessedWith(r: SessionRecord): String = when {
+        r.template != null && r.side != null && r.template.side != r.side.side ->
+            "Mẫu dựng từ chân ${legName(r.template.side)}, phiên đọc chân ${legName(r.side.side)}: không chấm C1/C2"
         r.template != null -> "Chấm theo ${template(r.template).replaceFirstChar { it.lowercase() }}"
         r.c1c2Status == SessionRecord.NO_TEMPLATE -> "Không có mẫu: C1/C2 là UNKNOWN"
         else -> "C1/C2: ${r.c1c2Status}"
     }
+
+    /** Sessions saved before DV14 have no stored side; they always read the left leg. */
+    fun side(r: SessionRecord): String = r.side?.let(::sideText)?.replace("Chân đang đọc", "Chân đã đọc")
+        ?: "Chân đã đọc: trái (cố định, trước khi tự chọn bên)"
 
     fun feedbackSummary(r: SessionRecord): String? = if (r.feedback.isEmpty()) null else
         "${r.feedback.size} lời nhắc · ${r.feedback.count { it.playbackStatus == PlaybackStatus.PLAYED.name }} đã phát"
@@ -122,6 +130,7 @@ fun HistorySection(
                     if (expanded == r.sessionId) {
                         Text("Cấu hình ${r.configStatus}", style = MaterialTheme.typography.bodySmall)
                         Text(HistoryText.assessedWith(r), style = MaterialTheme.typography.bodySmall)
+                        Text(HistoryText.side(r), style = MaterialTheme.typography.bodySmall)
                         HistoryText.feedbackSummary(r)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         r.reps.forEach { Text(HistoryText.repLine(it), style = MaterialTheme.typography.bodySmall) }
                         if (!templateLocked && r.referenceMeasurements.size >= TemplateBuilder.MIN_REFERENCE_REPS) {

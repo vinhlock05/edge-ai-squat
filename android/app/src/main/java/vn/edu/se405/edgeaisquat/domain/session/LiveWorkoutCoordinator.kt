@@ -7,6 +7,7 @@ import vn.edu.se405.edgeaisquat.domain.contract.MotionPhase
 import vn.edu.se405.edgeaisquat.domain.contract.PoseObservation
 import vn.edu.se405.edgeaisquat.domain.contract.PoseStatus
 import vn.edu.se405.edgeaisquat.domain.contract.SessionToken
+import vn.edu.se405.edgeaisquat.domain.feature.SideChoice
 import vn.edu.se405.edgeaisquat.domain.feature.StandingCalibration
 import vn.edu.se405.edgeaisquat.domain.feature.StandingReference
 
@@ -24,6 +25,8 @@ data class LiveSnapshot(
     val methodId: String,
     /** The most recently completed repetition of this session, with its C1/C2 if assessed. */
     val lastRep: RepReport? = null,
+    /** The leg this session reads (DV14); null until calibration has chosen it. */
+    val side: SideChoice? = null,
 ) {
     val canStart: Boolean get() = state == SessionState.READY
     val canStop: Boolean get() = state in setOf(SessionState.ACTIVE, SessionState.RECOVERING, SessionState.READY)
@@ -48,6 +51,9 @@ fun interface LiveOutputSink {
 
     /** Called for each completed repetition, before [deliver] of the same batch. */
     fun onRepetition(report: RepReport) {}
+
+    /** Called once, when calibration has chosen the session's leg (DV14). */
+    fun onSideChosen(choice: SideChoice) {}
 }
 
 /**
@@ -76,6 +82,7 @@ class LiveWorkoutCoordinator(
     private var interrupted = 0
     private var lastMessage = LiveMessage.WAITING_FOR_POSE
     private var lastRep: RepReport? = null
+    private var reportedSide: SideChoice? = null
 
     val sessionId: String get() = session.snapshot().sessionId
     val methodId: String get() = analyzer.methodId
@@ -93,6 +100,7 @@ class LiveWorkoutCoordinator(
             message = lastMessage,
             methodId = analyzer.methodId,
             lastRep = lastRep,
+            side = calibration.sideChoice,
         )
     }
 
@@ -173,6 +181,10 @@ class LiveWorkoutCoordinator(
         val token = observation.metadata.token
         if (!session.accepts(token)) return lastMessage
         val calibrated = calibration.observe(observation)
+        calibration.sideChoice?.takeIf { it != reportedSide }?.let {
+            reportedSide = it
+            sink.onSideChosen(it)
+        }
         if (calibrated == null) {
             return when {
                 observation.status != PoseStatus.SUCCESS -> LiveMessage.WAITING_FOR_POSE

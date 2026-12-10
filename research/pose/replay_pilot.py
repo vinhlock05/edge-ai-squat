@@ -25,8 +25,10 @@ DEFAULT_DATASET = ROOT.parent / "dataset" / "A Multi-View Raw Video Dataset of S
 MODEL_DIR = ROOT.parent
 PILOT_MANIFEST = ROOT / "experiments" / "protocols" / "pilot_multiview_selection.csv"
 TEST_MANIFEST = ROOT / "experiments" / "protocols" / "test_multiview_selection.csv"
+# Self-recorded clips (not Multi-View): subject ids start with "own_"; prepared by prepare_own_clip.py.
+OWN_MANIFEST = ROOT / "experiments" / "protocols" / "own_side_selection.csv"
 # Selection file per split; a clip is eligible only in its own split (usage column).
-SELECTIONS = {"pilot": PILOT_MANIFEST, "test": TEST_MANIFEST}
+SELECTIONS = {"pilot": PILOT_MANIFEST, "test": TEST_MANIFEST, "own": OWN_MANIFEST}
 SPLIT = ROOT / "experiments" / "protocols" / "multiview_split_proposed.json"
 OUTPUT_ROOT = ROOT / "data" / "processed"
 FULL_SHA256 = "4eaa5eb7a98365221087693fcc286334cf0858e2eb6e15b506aa4a7ecdcec4ad"
@@ -73,7 +75,11 @@ def sha256_file(path: Path) -> str:
 
 def pick_pilot(clip_id: str, dataset_root: Path, manifest_path: Path = PILOT_MANIFEST,
                split_path: Path = SPLIT, split_name: str = "pilot") -> tuple[Path, dict, dict]:
-    """Hash-verified clip of [split_name] (pilot or test) from its selection file."""
+    """Hash-verified clip of [split_name] (pilot, test or own) from its selection file.
+
+    "own" clips are self-recorded, outside the Multi-View subject split: their subject id
+    must start with "own_" and must not be a dataset subject of any split group.
+    """
     if split_name not in SELECTIONS:
         raise ReplayError("unknown_split")
     if not SAFE_ID.fullmatch(clip_id):
@@ -91,7 +97,11 @@ def pick_pilot(clip_id: str, dataset_root: Path, manifest_path: Path = PILOT_MAN
     if len(matches) != 1:
         raise ReplayError("clip_not_unique_in_selection")
     row = matches[0]
-    if (row["subjectId"] not in groups[split_name] or row["usage"] != split_name or
+    if split_name == "own":
+        in_split = row["subjectId"].startswith("own_") and not any(row["subjectId"] in g for g in groups.values())
+    else:
+        in_split = row["subjectId"] in groups[split_name]
+    if (not in_split or row["usage"] != split_name or
             row["exercise"] != "squat" or row["sourceView"] != "side"):
         raise ReplayError("clip_not_eligible_for_split")
     root = dataset_root.resolve()
@@ -349,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clip-id", required=True, help="File stem from the selection file of --split")
     parser.add_argument("--split", choices=sorted(SELECTIONS), default="pilot",
-                        help="pilot (default) or the held-out test split; parameters must be locked first")
+                        help="pilot (default), the held-out test split, or own (self-recorded clips)")
     parser.add_argument("--run-id", required=True, help="Unique local ID; output directory must not exist")
     parser.add_argument("--dataset-root", type=Path, default=DEFAULT_DATASET)
     parser.add_argument("--variant", choices=sorted(VARIANTS), default="full",

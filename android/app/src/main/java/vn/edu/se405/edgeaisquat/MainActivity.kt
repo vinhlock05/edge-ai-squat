@@ -84,6 +84,8 @@ import vn.edu.se405.edgeaisquat.ui.history.HistorySection
 import vn.edu.se405.edgeaisquat.ui.session.lastRepText
 import vn.edu.se405.edgeaisquat.ui.session.liveStatusText
 import vn.edu.se405.edgeaisquat.ui.session.phaseText
+import vn.edu.se405.edgeaisquat.ui.session.sideText
+import vn.edu.se405.edgeaisquat.ui.session.templateSideBlockText
 import vn.edu.se405.edgeaisquat.pose.PoseEngine
 import vn.edu.se405.edgeaisquat.pose.PoseModel
 import vn.edu.se405.edgeaisquat.pose.PoseUiDelivery
@@ -531,6 +533,10 @@ private fun CameraScreen(activity: ComponentActivity) {
                         Text("Số lần hoàn tất: ${live?.completedRepetitions ?: 0}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                         Text("Pha: ${phaseText(live?.phase)} · Lần bị gián đoạn (không tính): ${live?.interruptedRepetitions ?: 0}", style = MaterialTheme.typography.bodyMedium)
                         Text("${live?.methodId ?: "B0"} · ${lastRepText(live?.lastRep, activeTemplate != null)}", style = MaterialTheme.typography.bodyMedium)
+                        Text(sideText(live?.side), style = MaterialTheme.typography.bodySmall)
+                        templateSideBlockText(activeTemplate, live?.side?.side)?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
                 if (liveSnapshot?.canStart == true) Button(onClick = { startWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Bắt đầu tập") }
@@ -569,7 +575,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                     activeTemplate = activeTemplate,
                     templateLocked = live?.state == SessionState.ACTIVE || sessionHasReps,
                     onUseAsTemplate = { record ->
-                        val built = TemplateStore.fromSession(record, DemoConfigs.side)
+                        val built = TemplateStore.fromSession(record)
                         if (built == null) historyError = "Phiên cần ít nhất 3 lần hoàn tất có số đo." else changeTemplate(built)
                     },
                     onClearTemplate = { changeTemplate(null) },
