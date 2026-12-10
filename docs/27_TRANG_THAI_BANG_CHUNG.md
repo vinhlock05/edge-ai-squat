@@ -12,16 +12,16 @@
 
 | Hạng mục | Trạng thái | Bằng chứng / ghi chú |
 |---|---|---|
-| Build debug, unit test, lint | PASS | 205 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi, 5 cảnh báo |
+| Build debug, unit test, lint | PASS | 217 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi |
 | Cài và mở app, preview camera, pose Full/CPU | PASS | Xiaomi 2511FPC34G, Android 16, 28/11/2026. Không có người trong khung thì hiện UNKNOWN |
 | Đưa app xuống nền rồi mở lại | PASS | 2 lần, không crash, cùng PID (bản PR #18 và PR #19) |
 | Hiệu chỉnh khi có người, đếm squat thật | NOT_RUN | Cần người tập trước camera |
 | Thiếu dữ liệu 3 mức, phục hồi không nối chu kỳ | PASS-JVM | `LiveWorkoutCoordinatorTest`, `MissingDataPolicyTest`. Chưa có bằng chứng trên điện thoại |
 | P1 live (EMA Δt, cửa sổ chất lượng, dwell, chặn tốc độ góc) | PASS-JVM | `P1EngineTest`, `P1MotionAnalyzerTest`. Chọn B0/P1 được trên app |
 | Phản hồi trung tính và âm thanh | PASS-JVM | `FeedbackControllerTest`. Có mẫu thì thêm 1 câu sửa độ sâu/nhịp mỗi lần (DV12). Chưa nghe thử khi có người tập |
-| Lịch sử phiên (file) | PASS-JVM | `SessionHistoryTest`, `TemplateHistoryTest` (v2: số đo và C1/C2 từng lần). Chưa thử trên máy với phiên có người tập |
+| Lịch sử phiên | PASS-JVM | Lưu bằng Room từ 05/12. `RecorderFeedbackTest`, `TemplateHistoryTest`, `HistoryRoomTest`: số đo, C1/C2, lời nhắc từng lần. Chưa thử trên máy với phiên có người tập |
 | C1/C2 theo mẫu cá nhân | PASS-JVM | `SquatAssessmentTest`, analyzer B0/P1, `LiveWorkoutCoordinatorTest`. Mẫu `PERSONAL` (DV12), chưa kiểm định. Không có mẫu thì vẫn UNKNOWN. Chưa chạy trên máy |
-| Room theo ERD `docs/10` | NOT_INTEGRATED | Thay bằng kho file (DV08) |
+| Room 7 bảng theo slide 22 (`docs/10`) | PASS-JVM | `HistoryRoomTest` (Robolectric, CSDL trong bộ nhớ): CASCADE khi xóa phiên, RESTRICT khi xóa mẫu/bài tập còn được dùng, UNIQUE (sessionId, ordinal), FK kết hợp chặn trỏ sang phiên khác, mẫu bất biến (trigger), phiên cũ giữ bản mẫu cũ, chép lịch sử file một lần. Schema xuất ở `android/app/schemas/`. Chưa chạy trên máy |
 | CI | NOT_RUN | Đã cắt khỏi phạm vi mốc demo |
 
 ## Thực nghiệm
@@ -46,14 +46,17 @@
 
 ## Đối chiếu hash commit (sửa committer 05/12/2026)
 
-Ngày 05/12/2026 nhóm sửa **committer** của các commit do Bảo Ngọc và Khánh Ngọc làm author trong stack PR #20–#33, cho trùng với author.
-Nội dung file, author và ngày giờ không đổi, nhưng hash commit đổi. Run id và manifest đã ghi trước ngày này vẫn mang hash cũ. Bảng dưới đối chiếu các hash được nhắc trong docs:
+Ngày 05/12/2026 nhóm sửa **committer** của mọi commit do Bảo Ngọc và Khánh Ngọc làm author cho trùng với author. Việc sửa làm hai bước: trước trên stack PR #20–#34, sau đó trên `main` (PR #1–#19) cùng toàn bộ stack.
+Nội dung file, author và ngày giờ không đổi, nhưng hash commit đổi. Merge commit do GitHub tạo giữ committer `GitHub`.
+Run id và manifest ghi trước ngày này vẫn mang hash gốc. Bảng dưới đối chiếu các hash được nhắc trong docs:
 
-| Hash cũ (trong run id, manifest, docs) | Hash mới |
+| Hash gốc (trong run id, manifest, docs) | Hash hiện tại |
 |---|---|
-| `56d1636` | `ced51f7` |
-| `7321a7d` | `d4153e3` |
-| `0bb90c4` | `aeab695` |
-| `58adda2` | `610ce3a` |
+| `2825289` | `1980859` |
+| `56d1636` | `7575928` |
+| `7321a7d` | `9b23f18` |
+| `0bb90c4` | `fb99914` |
+| `58adda2` | `7667f63` |
 
-Mỗi cặp có **cùng cây file** (`git rev-parse <hash>^{tree}` trùng nhau), nên chạy lại trên hash mới cho cùng code. Commit `2825289` trên main không đổi.
+Mỗi cặp có **cùng cây file** (`git rev-parse <hash>^{tree}` trùng nhau), nên chạy lại trên hash hiện tại cho cùng code.
+Các hash trung gian của bước đầu (`ced51f7`, `d4153e3`, `aeab695`, `610ce3a`) không còn dùng.
