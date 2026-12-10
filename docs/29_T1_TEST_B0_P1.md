@@ -121,9 +121,20 @@
 - Hậu quả là mất 1 lần đếm ở `021 bad` và 1 lần ở `022 bad`. Với bản đó, MAE B0 là 2,07.
 - Commit `4c63a31` sửa lỗi này bằng cách đo cả hai chân trong lúc chọn bên. Sau đó 11 video chân trái trở về đúng kết quả khóa.
 
-### Bằng chứng độc lập: clip tự quay chân phải (NOT_RUN)
+### Bằng chứng độc lập: clip tự quay chân phải (PASS, 2 clip)
 
-Phần này dùng 2–3 clip Lộc quay trong buổi đo, với **chân phải hướng về camera**. Các clip này nằm ngoài bộ Multi-View và chưa từng được dùng khi thiết kế bản sửa.
+Phần này dùng 2 clip Lộc quay ngày 10/12, với **chân phải hướng về camera**. Các clip này nằm ngoài bộ Multi-View và chưa từng được dùng khi thiết kế bản sửa.
+
+**Kết quả** (run `own_full_20261210_27cf5dc`, pose Full, commit `27cf5dc`):
+
+| Clip | Độ dài | Visibility trái / phải | Bên chọn | Đếm tay | B0 | P1 (cả 6 biến thể) |
+|---|---|---|---|---|---|---|
+| `own_loc_right_01` | 27 s, 809 frame | 0,65 / 0,94 | RIGHT, `CLEARER_SIDE` | 7 | 7 | 7 |
+| `own_loc_right_02` | 48 s, 1.440 frame | 0,60 / 0,93 | RIGHT, `CLEARER_SIDE` | 12 | 12 | 12 |
+
+- **Tổng:** 19/19 lần, MAE 0 cho B0 và mọi biến thể P1. Không có lần gián đoạn; tỉ lệ frame UNKNOWN trung bình 0,7%.
+- **Nhãn:** Lộc đếm tay trên video gốc **trước** khi chạy replay (`experiments/labels/own_right_rep_counts_20261210.csv`). Hash hai clip nằm trong `experiments/protocols/own_side_selection.csv`; video không có trong repo.
+- **Giới hạn:** chỉ 2 clip, một người, một phòng, góc nghiêng rõ. Chênh visibility hai chân (0,29 và 0,34) lớn hơn nhiều so với ngưỡng 0,10, nên clip này chưa kiểm được ngưỡng ở vùng sát ranh giới. Kết quả cho thấy bản sửa chọn đúng bên ở trường hợp điển hình, không chứng minh P1 tốt hơn B0 (hai bên bằng nhau).
 
 Lưu ý: APK của buổi đo (`app-debug-room-trace-75c8f6e`) là bản **trước** khi sửa, nên trên điện thoại app vẫn đọc chân trái. Các clip chỉ được chạy qua bản đã sửa bằng replay trên PC.
 
@@ -152,7 +163,7 @@ Chuỗi lệnh đã được chạy thử trên một clip của bộ dữ liệ
 
 - **Ngưỡng và phạm vi test:**
   - Ngưỡng 0,10 được đặt tay **sau khi** xem visibility của test. Nó chưa quyết định video nào, nhưng cũng chưa được kiểm trên tập mới.
-  - Kết quả trên test là post-hoc; bằng chứng độc lập (clip tự quay) vẫn `NOT_RUN`.
+  - Kết quả trên test là post-hoc. Bằng chứng độc lập hiện có 2 clip tự quay (19/19 lần, chọn đúng chân phải); cả hai đều có chênh visibility lớn, nên ngưỡng 0,10 chưa được kiểm ở vùng sát ranh giới.
 - **Cách chọn bên:**
   - Bên được chọn từ 6 frame đầu và giữ suốt phiên. Nếu người tập quay sang hướng khác giữa phiên, app vẫn đọc bên cũ. Đây là chủ ý, để không đổi bên theo từng frame.
   - Visibility là điểm tự báo của MediaPipe, không phải xác suất đã hiệu chuẩn. Nếu hai chân bị che như nhau, app vẫn đọc chân trái.

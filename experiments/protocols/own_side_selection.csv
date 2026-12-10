@@ -1,1 +1,3 @@
 subjectId,exercise,sourceQuality,sourceView,relativePath,bytes,sha256,usage,visualReview,annotationStatus
+own_loc,squat,own,side,own_loc/squat/side/own_loc_right_01.mp4,91146553,1564a7cc775a65e7b7438396d3223309797c61fab4fae23b5185bb48da01e04b,own,still_checked_upright,rep_count_labelled
+own_loc,squat,own,side,own_loc/squat/side/own_loc_right_02.mp4,161191925,ae24fb9656afdd333bb5d9b84ebbafb98314c25a27c71266b6484c7323cb343d,own,still_checked_upright,rep_count_labelled
