@@ -17,18 +17,18 @@ internal object B01ReplayInput {
     data class Input(val frames: List<Frame>, val rotation: Int, val clipId: String,
         val videoHash: String, val modelHash: String, val framesHash: String, val manifestHash: String)
 
-    fun read(directory: Path, allowedClipHashes: Map<String, String>): Input {
+    fun read(directory: Path, allowedClipHashes: Map<String, String>, split: String = "pilot"): Input {
         val manifestPath = directory.resolve("manifest.json")
         val manifestBefore = sha256(manifestPath)
         val manifest = parseObject(Files.newBufferedReader(manifestPath).use { it.readText() })
         require(manifest.text("schema") == "b01-pilot-pose-v1" && manifest.text("status") == "COMPLETE")
-        require(manifest.text("split") == "pilot") { "Only pilot replay is permitted" }
+        require(manifest.text("split") == split) { "Input is not from the $split split" }
         require(manifest.bool("decoded_to_eof_without_reported_error"))
         val expectedCount = manifest.integer("frames_written")
         require(expectedCount in 1..10000) { "Unexpected frame count" }
         val video = manifest.hash("video_sha256_expected")
         require(manifest.hash("video_sha256_before") == video && manifest.hash("video_sha256_after") == video)
-        require(allowedClipHashes[manifest.text("clip_id")] == video) { "Clip/hash not in pilot inventory" }
+        require(allowedClipHashes[manifest.text("clip_id")] == video) { "Clip/hash not in the $split selection" }
         val model = manifest.hash("model_sha256")
         val rotationLong = manifest.integer("rotation_degrees_clockwise")
         require(rotationLong in setOf(0L, 90L, 180L, 270L))
