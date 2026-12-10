@@ -5,6 +5,7 @@ import io
 import json
 import tempfile
 import unittest
+import unittest.mock
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
@@ -151,6 +152,23 @@ class ManifestTest(unittest.TestCase):
                                          "development": ["subject_001"], "test": []}), encoding="utf-8")
             with self.assertRaisesRegex(replay.ReplayError, "overlap"):
                 replay.pick_pilot("side", dataset, manifest, split)
+
+
+class ModelVariantTest(unittest.TestCase):
+    def test_only_pinned_bundles_are_accepted(self):
+        for variant, (name, digest) in replay.VARIANTS.items():
+            with unittest.mock.patch.object(replay.hashlib, "sha256") as sha:
+                sha.return_value.hexdigest.return_value = digest
+                self.assertEqual((name, digest), replay.verify_model(variant, b"bytes"))
+        with self.assertRaisesRegex(replay.ReplayError, "lite_model_hash_mismatch"):
+            replay.verify_model("lite", b"not the bundle")
+        with self.assertRaisesRegex(replay.ReplayError, "unknown_model_variant"):
+            replay.verify_model("heavy", b"x")
+
+    def test_timing_summary_uses_nearest_rank(self):
+        summary = replay.timing_summary([float(v) for v in range(1, 101)])
+        self.assertEqual((100, 50.0, 95.0, 100.0), (summary["n"], summary["p50"], summary["p95"], summary["max"]))
+        self.assertEqual({"n": 0}, replay.timing_summary([]))
 
 
 if __name__ == "__main__":

@@ -31,8 +31,9 @@
 | T1: B0 so với P1 trên cùng pose/timestamp | DIAGNOSTIC | B05 `pilot_20261128_56d1636` (commit cố định, trùng dev03), 5 clip pilot. Chỉ có số đếm và tỉ lệ UNKNOWN (`docs/23`) |
 | MAE số lần, macro F1 pha, ghép sự kiện, coverage C1/C2 | NOT_RUN | Chưa có nhãn hợp lệ. Split vẫn `PROPOSED_NOT_LOCKED` |
 | Độ chính xác C1/C2 (so với nhãn độc lập) | NOT_RUN | Cần buổi tập có chủ đích: lần chuẩn để dựng mẫu, rồi lần nông/nhanh/chậm có nhãn (`docs/26` mục 4) |
-| T2: Full so với Lite | NOT_RUN | Đã cắt khỏi phạm vi. Chưa có model Lite |
-| T3: độ trễ p50/p95, FPS, frame bỏ | NOT_RUN | Lượt trace 09/11 (p50 96 ms, p95 115 ms, 458 frame) **chỉ là smoke test**, không phải benchmark |
+| T2: Full so với Lite (chất lượng pose) | DIAGNOSTIC | `docs/28`. 5 clip, 2.359 frame. Coverage, visibility, độ rung, độ lệch Lite–Full. Chưa có PCK so với nhãn tay |
+| T2: Full so với Lite (đếm squat) | DIAGNOSTIC | B05 `pilot_full/lite_20261129_7321a7d`. Bản Full trùng lượt `56d1636`. Chưa có nhãn |
+| T3: độ trễ p50/p95, FPS, frame bỏ | NOT_RUN | Lượt trace 09/11 (p50 96 ms, p95 115 ms, 458 frame) **chỉ là smoke test**, không phải benchmark. App đã chọn được Full/Lite, mỗi model một trace. Thời gian trên PC (`docs/28`) không thay được số trên điện thoại |
 | T4: ánh sáng/che khuất → tỉ lệ UNKNOWN | NOT_RUN | Cần quay có kiểm soát |
 | Bộ nhớ, pin, nhiệt | NOT_RUN | Có công cụ A06, chưa chạy theo protocol |
 
@@ -42,3 +43,17 @@
 2. Khóa split dev/test và xử lý 2 nhóm video trùng byte.
 3. Một buổi chạy trên điện thoại có người tập: kịch bản `docs/26` mục 4, và một lượt đo hiệu năng theo mục 5.
 4. Review người cho các PR. Phần hiện có chỉ là review AI.
+
+## Đối chiếu hash commit (sửa committer 05/12/2026)
+
+Ngày 05/12/2026 nhóm sửa **committer** của các commit do Bảo Ngọc và Khánh Ngọc làm author trong stack PR #20–#33, cho trùng với author.
+Nội dung file, author và ngày giờ không đổi, nhưng hash commit đổi. Run id và manifest đã ghi trước ngày này vẫn mang hash cũ. Bảng dưới đối chiếu các hash được nhắc trong docs:
+
+| Hash cũ (trong run id, manifest, docs) | Hash mới |
+|---|---|
+| `56d1636` | `ced51f7` |
+| `7321a7d` | `d4153e3` |
+| `0bb90c4` | `aeab695` |
+| `58adda2` | `610ce3a` |
+
+Mỗi cặp có **cùng cây file** (`git rev-parse <hash>^{tree}` trùng nhau), nên chạy lại trên hash mới cho cùng code. Commit `2825289` trên main không đổi.

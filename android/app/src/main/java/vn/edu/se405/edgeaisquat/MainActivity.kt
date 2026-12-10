@@ -85,6 +85,7 @@ import vn.edu.se405.edgeaisquat.ui.session.lastRepText
 import vn.edu.se405.edgeaisquat.ui.session.liveStatusText
 import vn.edu.se405.edgeaisquat.ui.session.phaseText
 import vn.edu.se405.edgeaisquat.pose.PoseEngine
+import vn.edu.se405.edgeaisquat.pose.PoseModel
 import vn.edu.se405.edgeaisquat.pose.PoseUiDelivery
 import vn.edu.se405.edgeaisquat.pose.UiDiscard
 import vn.edu.se405.edgeaisquat.telemetry.AndroidTraceRun
@@ -122,8 +123,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CameraScreen(activity: ComponentActivity) {
     val context = LocalContext.current
-    val traceRun = remember(activity) {
-        if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE) AndroidTraceRun(context) else null
+    // Full by default; Lite is offered only when its asset is packaged (A06 Full vs Lite).
+    val poseModels = remember { PoseModel.available(context.assets) }
+    var poseModel by rememberSaveable { mutableStateOf(PoseModel.FULL) }
+    // One trace run per model, so a measurement never mixes Full and Lite frames.
+    val traceRun = remember(activity, poseModel) {
+        if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE) AndroidTraceRun(context, poseModel) else null
     }
     DisposableEffect(traceRun) { onDispose { traceRun?.close() } }
     var traceActive by remember(traceRun) { mutableStateOf(traceRun != null) }
@@ -222,7 +227,7 @@ private fun CameraScreen(activity: ComponentActivity) {
         onDispose { activity.lifecycle.removeObserver(observer) }
     }
 
-    DisposableEffect(previewView, granted, method, sessionNonce, activeTemplate) {
+    DisposableEffect(previewView, granted, method, sessionNonce, activeTemplate, poseModel) {
         val view = previewView
         if (view == null || !granted) {
             onDispose { }
@@ -242,7 +247,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             }
             val template = activeTemplate
             val c1c2Status = template?.let { SessionRecord.personalTemplate(it.templateId) } ?: SessionRecord.NO_TEMPLATE
-            val recorder = SessionHistoryRecorder(sessionId, methodId, DemoConfigs.STATUS,
+            val recorder = SessionHistoryRecorder(sessionId, methodId, "${DemoConfigs.STATUS} · pose ${poseModel.label}",
                 System.currentTimeMillis(), SystemClock.elapsedRealtime(), c1c2Status) { SystemClock.elapsedRealtime() }
             val coordinator = DemoConfigs.coordinator(session, method, recorder, template)
             // Corrective cues only when there is a template to compare against.
@@ -307,7 +312,7 @@ private fun CameraScreen(activity: ComponentActivity) {
             }
             val poseDelivery = PoseUiDelivery({ activity.runOnUiThread(it) }, validPoseUpdate)
             val poseErrorDelivery = PoseUiDelivery({ activity.runOnUiThread(it) }, validPoseUpdate)
-            val poseEngine = PoseEngine(context.applicationContext, session, onResult = { observation, frame ->
+            val poseEngine = PoseEngine(context.applicationContext, session, model = poseModel, onResult = { observation, frame ->
                 // Analysis goes straight to the worker, not through the UI thread.
                 if (active.get() && adapter.isCurrent(frame.lifecycleEpoch) && workerBusy.compareAndSet(false, true)) {
                     try {
@@ -344,9 +349,9 @@ private fun CameraScreen(activity: ComponentActivity) {
                         poseStatus = observation.status.takeIf { isFresh }
                         latestPoseReceivedMonoMs = frame.receivedMonoMs.takeIf { isFresh }
                         poseSummary = if (observation.status == PoseStatus.NO_POSE) {
-                            "Pose Full/CPU: chưa thấy người trong ảnh."
+                            "Pose ${poseModel.label}/CPU: chưa thấy người trong ảnh."
                         } else {
-                            "Pose Full/CPU: ${observation.landmarks.size} khớp; frame ${observation.metadata.frameId}; " +
+                            "Pose ${poseModel.label}/CPU: ${observation.landmarks.size} khớp; frame ${observation.metadata.frameId}; " +
                                 "gối trái x=${knee?.x}, y=${knee?.y}"
                         }
                         liveOverlay = if (overlayEnabled && observation.status == PoseStatus.SUCCESS && isFresh) {
@@ -536,6 +541,15 @@ private fun CameraScreen(activity: ComponentActivity) {
                 } else if (sessionHasReps && live?.state != SessionState.ACTIVE) {
                     Text("Phương pháp ${method}. Kết thúc phiên để đổi sang phương pháp khác.",
                         style = MaterialTheme.typography.bodySmall)
+                }
+                // Same guard as switching method: a new session, offered only before any repetition.
+                if (poseModels.size > 1 && live?.state != SessionState.ACTIVE && !sessionHasReps) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        poseModels.forEach { m ->
+                            if (m == poseModel) Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text("Pose ${m.label}") }
+                            else OutlinedButton(onClick = { poseModel = m }, modifier = Modifier.weight(1f)) { Text("Đổi pose ${m.label}") }
+                        }
+                    }
                 }
                 TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Ẩn lịch sử" else "Xem lịch sử phiên") }
                 historyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
