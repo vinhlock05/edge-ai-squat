@@ -32,7 +32,7 @@ fun phaseText(phase: MotionPhase?): String = when (phase) {
     MotionPhase.DESCENDING -> "Xuống"
     MotionPhase.BOTTOM -> "Đáy"
     MotionPhase.ASCENDING -> "Lên"
-    MotionPhase.UNKNOWN, null -> "UNKNOWN"
+    MotionPhase.UNKNOWN, null -> "chưa rõ"
 }
 
 /**

@@ -2,6 +2,7 @@ package vn.edu.se405.edgeaisquat.ui.live
 
 import vn.edu.se405.edgeaisquat.domain.assessment.AssessmentReasons
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
+import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
 import vn.edu.se405.edgeaisquat.domain.session.LiveMessage
 import vn.edu.se405.edgeaisquat.domain.session.LiveSnapshot
 import vn.edu.se405.edgeaisquat.history.CriterionRecord
@@ -46,6 +47,26 @@ object HudText {
         AssessmentReasons.ASCENT_TOO_SLOW -> "Lên chậm"
         else -> "Lệch mẫu"
     }
+
+    /**
+     * Whether the four joints the analysis reads (shoulder, hip, knee, ankle) are in the frame.
+     * [visible] holds landmark indices inside the preview and above the visibility gate.
+     * Before calibration [side] is null and the side with more visible joints is judged.
+     */
+    fun framing(visible: Set<Int>, side: ObservedSide?): StatusBadge {
+        val judged = side ?: ObservedSide.entries.maxBy { s -> chain(s).count { it.first in visible } }
+        val seen = chain(judged).filter { it.first in visible }
+        val missing = chain(judged).filter { it.first !in visible }.map { it.second }
+        return when {
+            seen.isEmpty() && side == null -> StatusBadge("Chưa thấy người trong khung", null, Tone.NEUTRAL)
+            missing.isEmpty() -> StatusBadge("Đủ khung · ${sideName(judged)}", null, Tone.GOOD)
+            else -> StatusBadge("Chưa thấy: ${missing.joinToString(", ")}", null, Tone.WARN)
+        }
+    }
+
+    private fun chain(s: ObservedSide) = listOf(s.shoulder to "vai", s.hip to "hông", s.knee to "gối", s.ankle to "cổ chân")
+
+    private fun sideName(s: ObservedSide) = if (s == ObservedSide.LEFT) "bên trái" else "bên phải"
 
     /** "1,2 s" with a Vietnamese decimal comma. */
     fun seconds(ms: Long): String = String.format(java.util.Locale.ROOT, "%.1f s", ms / 1000.0).replace('.', ',')

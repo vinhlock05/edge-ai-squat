@@ -64,7 +64,7 @@ private val SquatType = base.copy(
 )
 
 /** Rep counter: readable from a few metres away while squatting. */
-val CounterStyle = TextStyle(fontSize = 96.sp, lineHeight = 96.sp, fontWeight = FontWeight.Black, letterSpacing = (-3).sp)
+val CounterStyle = TextStyle(fontSize = 56.sp, lineHeight = 56.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp)
 
 @Composable
 fun SquatTheme(content: @Composable () -> Unit) {

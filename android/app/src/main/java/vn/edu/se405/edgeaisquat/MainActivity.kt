@@ -109,6 +109,7 @@ import vn.edu.se405.edgeaisquat.ui.live.HudText
 import vn.edu.se405.edgeaisquat.ui.live.InfoPill
 import vn.edu.se405.edgeaisquat.ui.live.LastRepCard
 import vn.edu.se405.edgeaisquat.ui.live.RepCounter
+import vn.edu.se405.edgeaisquat.ui.live.WorkoutLayout
 import vn.edu.se405.edgeaisquat.ui.live.Segmented
 import vn.edu.se405.edgeaisquat.ui.live.SquatPalette
 import vn.edu.se405.edgeaisquat.ui.live.SquatTheme
@@ -477,83 +478,72 @@ private fun CameraScreen(activity: ComponentActivity) {
                 },
             )
         } else {
-            Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = {
-                        PreviewView(it).apply {
-                            // TextureView participates in Compose clipping and z-order.
-                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                            // Whole body stays visible: never crop the image the user is judged on.
-                            scaleType = PreviewView.ScaleType.FIT_CENTER
-                        }.also { view -> previewView = view }
-                    },
-                )
-                val currentOverlay = liveOverlay
-                if (overlayEnabled && currentOverlay != null) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        if (size.width.toInt() == currentOverlay.viewWidth && size.height.toInt() == currentOverlay.viewHeight) {
-                            drawSquatChain(currentOverlay.points, live?.side?.side)
-                        }
-                    }
-                }
-            }
-            // Scrims keep the HUD readable over bright rooms.
-            Box(Modifier.fillMaxWidth().height(160.dp).align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent))))
-            Box(Modifier.fillMaxWidth().fillMaxHeight(0.5f).align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)))))
+            val currentOverlay = liveOverlay
             val badge = HudText.status(live)
-            Column(
-                modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(Modifier.weight(1f)) { StatusPill(badge) }
-                    InfoPill(hudConfig(method, poseModel, live), onClick = { showSettings = true }, accent = SquatPalette.Text)
-                }
-                if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive) {
-                    InfoPill("■ Dừng ghi kiểm thử", onClick = { traceRun?.close(); traceActive = false }, accent = SquatPalette.Coral)
-                }
-                badge.hint?.let {
-                    Glass(shape = RoundedCornerShape(14.dp)) {
-                        Text(it, color = SquatPalette.Text, style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            WorkoutLayout(
+                camera = {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = {
+                            PreviewView(it).apply {
+                                // TextureView participates in Compose clipping and z-order.
+                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                // Whole body stays visible: never crop the image the user is judged on.
+                                scaleType = PreviewView.ScaleType.FIT_CENTER
+                            }.also { view -> previewView = view }
+                        },
+                    )
+                    if (overlayEnabled && currentOverlay != null) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            if (size.width.toInt() == currentOverlay.viewWidth && size.height.toInt() == currentOverlay.viewHeight) {
+                                drawSquatChain(currentOverlay.points, live?.side?.side)
+                            }
+                        }
                     }
-                }
-                Spacer(Modifier.weight(1f))
-                templateSideBlockText(activeTemplate, live?.side?.side)?.let { Banner(it, Tone.WARN) }
-                listOfNotNull(error, poseError).forEach { Banner(it, Tone.ALERT) }
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val counter = @Composable {
+                },
+                header = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(Modifier.weight(1f)) { StatusPill(badge) }
+                        InfoPill(hudConfig(method, poseModel, live), onClick = { showSettings = true }, accent = SquatPalette.Text)
+                    }
+                    // Framing check needs the overlay's landmarks; it is hidden when the overlay is off.
+                    if (overlayEnabled) StatusPill(HudText.framing(currentOverlay?.visible.orEmpty(), live?.side?.side))
+                    val showTraceStop = BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive
+                    if (badge.hint != null || showTraceStop) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(badge.hint.orEmpty(), color = SquatPalette.Muted, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2, modifier = Modifier.weight(1f))
+                            if (showTraceStop) {
+                                InfoPill("■ Dừng ghi kiểm thử", onClick = { traceRun?.close(); traceActive = false }, accent = SquatPalette.Coral)
+                            }
+                        }
+                    }
+                },
+                footer = {
+                    templateSideBlockText(activeTemplate, live?.side?.side)?.let { Banner(it, Tone.WARN) }
+                    listOfNotNull(error, poseError).forEach { Banner(it, Tone.ALERT) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         RepCounter(live?.completedRepetitions ?: 0, live?.phase, live?.interruptedRepetitions ?: 0)
+                        LastRepCard(live?.lastRep, activeTemplate != null, Modifier.weight(1f))
                     }
-                    if (maxWidth >= 560.dp) {
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            counter()
-                            Spacer(Modifier.weight(1f))
-                            LastRepCard(live?.lastRep, activeTemplate != null, Modifier.widthIn(max = 440.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        when {
+                            live?.canStart == true -> HudButton("Bắt đầu tập", HudButtonKind.PRIMARY, { startWorkout?.invoke() }, 1.4f)
+                            live?.state == SessionState.ACTIVE -> HudButton("Dừng tập", HudButtonKind.DANGER, { stopWorkout?.invoke() }, 1.4f)
                         }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            counter()
-                            LastRepCard(live?.lastRep, activeTemplate != null, Modifier.fillMaxWidth())
-                        }
+                        if (sessionHasReps) HudButton("Kết thúc & lưu", HudButtonKind.SECONDARY, { finishWorkout?.invoke() })
+                        HudButton("Lịch sử", HudButtonKind.SECONDARY, { showHistory = true }, 0.8f)
                     }
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when {
-                        live?.canStart == true -> HudButton("Bắt đầu tập", HudButtonKind.PRIMARY, { startWorkout?.invoke() }, 1.4f)
-                        live?.state == SessionState.ACTIVE -> HudButton("Dừng tập", HudButtonKind.DANGER, { stopWorkout?.invoke() }, 1.4f)
-                    }
-                    if (sessionHasReps) HudButton("Kết thúc & lưu", HudButtonKind.SECONDARY, { finishWorkout?.invoke() })
-                    HudButton("Lịch sử", HudButtonKind.SECONDARY, { showHistory = true }, 0.8f)
-                }
-            }
+                },
+            )
         }
     }
 
@@ -700,6 +690,8 @@ private const val OVERLAY_MAX_AGE_MS = 500L
 
 private data class LiveOverlay(
     val points: Map<Int, Offset>,
+    /** Indices inside the preview and above the analysis visibility gate (framing check). */
+    val visible: Set<Int>,
     val viewWidth: Int,
     val viewHeight: Int,
     val receivedMonoMs: Long,
@@ -730,7 +722,11 @@ private fun mapToPreview(observation: PoseObservation, frame: OrientedFrame, vie
             null
         } else landmark.index to Offset(point[0], point[1])
     }.toMap()
-    return LiveOverlay(points, view.width, view.height, frame.receivedMonoMs)
+    val gate = DemoConfigs.quality.minVisibility ?: 0f
+    val visible = observation.landmarks
+        .filter { it.index in points && (it.visibility ?: 1f) >= gate }
+        .map { it.index }.toSet()
+    return LiveOverlay(points, visible, view.width, view.height, frame.receivedMonoMs)
 }
 
 private fun DrawScope.drawPose(points: Map<Int, Offset>) {

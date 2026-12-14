@@ -5,6 +5,7 @@ import org.junit.Test
 import vn.edu.se405.edgeaisquat.domain.assessment.AssessmentReasons
 import vn.edu.se405.edgeaisquat.domain.contract.AssessmentResult
 import vn.edu.se405.edgeaisquat.domain.contract.MotionPhase
+import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
 import vn.edu.se405.edgeaisquat.domain.session.LiveMessage
 import vn.edu.se405.edgeaisquat.domain.session.LiveSnapshot
 import vn.edu.se405.edgeaisquat.domain.session.SessionState
@@ -59,5 +60,31 @@ class HudTextTest {
     @Test
     fun `seconds use a decimal comma`() {
         assertEquals("1,2 s", HudText.seconds(1_234))
+    }
+    @Test
+    fun `framing is complete when the four joints of one side are visible`() {
+        val badge = HudText.framing(setOf(12, 24, 26, 28), side = null)
+        assertEquals(Tone.GOOD, badge.tone)
+        assertEquals("Đủ khung · bên phải", badge.label)
+    }
+
+    @Test
+    fun `framing names the joints still missing on the best side`() {
+        val badge = HudText.framing(setOf(11, 23), side = null)
+        assertEquals(Tone.WARN, badge.tone)
+        assertEquals("Chưa thấy: gối, cổ chân", badge.label)
+    }
+
+    @Test
+    fun `framing follows the calibrated side even if the other side is complete`() {
+        val badge = HudText.framing(setOf(11, 23, 25, 27, 12, 24), side = ObservedSide.RIGHT)
+        assertEquals("Chưa thấy: gối, cổ chân", badge.label)
+    }
+
+    @Test
+    fun `framing with no joints says nobody is in the frame`() {
+        val badge = HudText.framing(emptySet(), side = null)
+        assertEquals(Tone.NEUTRAL, badge.tone)
+        assertEquals("Chưa thấy người trong khung", badge.label)
     }
 }

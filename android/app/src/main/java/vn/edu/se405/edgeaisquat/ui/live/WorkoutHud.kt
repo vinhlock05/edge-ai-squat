@@ -5,6 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -22,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,19 +72,19 @@ fun InfoPill(text: String, onClick: (() -> Unit)? = null, accent: Color = SquatP
     }
 }
 
-/** Big counter with the current phase and interrupted (not counted) reps underneath. */
+/** Counter with the current phase and interrupted (not counted) reps underneath. */
 @Composable
 fun RepCounter(count: Int, phase: MotionPhase?, interrupted: Int, modifier: Modifier = Modifier) {
     Column(modifier) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text("$count", style = CounterStyle, color = SquatPalette.Text)
-            Spacer(Modifier.width(8.dp))
-            Text("lượt", style = MaterialTheme.typography.titleLarge, color = SquatPalette.Muted,
-                modifier = Modifier.padding(bottom = 14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("lượt", style = MaterialTheme.typography.titleMedium, color = SquatPalette.Muted,
+                modifier = Modifier.padding(bottom = 8.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InfoPill("Pha: ${phaseText(phase)}", accent = SquatPalette.Text)
-            if (interrupted > 0) InfoPill("Dở: $interrupted (không tính)", accent = SquatPalette.Amber)
+        Text("Pha: ${phaseText(phase)}", color = SquatPalette.Text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        if (interrupted > 0) {
+            Text("Dở: $interrupted (không tính)", color = SquatPalette.Amber, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
 }
@@ -101,33 +108,53 @@ private fun ChipView(chip: CriterionChip) {
 @Composable
 fun LastRepCard(rep: RepReport?, hasTemplate: Boolean, modifier: Modifier = Modifier) {
     Glass(modifier) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val m = rep?.measurement
-            if (rep == null || m == null) {
-                Text("Chưa có lượt hoàn tất", color = SquatPalette.Muted, style = MaterialTheme.typography.titleSmall)
-            } else {
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("#${rep.ordinal}", color = SquatPalette.Text, style = MaterialTheme.typography.titleLarge)
-                    Metric("Gối", "${m.minKneeDeg.toInt()}°")
-                    Metric("Xuống", HudText.seconds(m.descentMs))
-                    Metric("Lên", HudText.seconds(m.ascentMs))
+            val line = if (rep == null || m == null) "Chưa có lượt hoàn tất" else
+                "#${rep.ordinal} · gối ${m.minKneeDeg.toInt()}° · xuống ${HudText.seconds(m.descentMs)} · lên ${HudText.seconds(m.ascentMs)}"
+            Text(line, color = if (m == null) SquatPalette.Muted else SquatPalette.Text,
+                style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ChipView(HudText.criterion("Độ sâu", CriterionRecord.of(rep?.depth), hasTemplate))
+            ChipView(HudText.criterion("Nhịp", CriterionRecord.of(rep?.tempo), hasTemplate))
+        }
+    }
+}
+
+/**
+ * The camera gets its own area and the HUD sits around it, never on top of it, so the user
+ * can always check that the whole body is in frame. Portrait: header above, footer below;
+ * landscape: one side panel on the right.
+ */
+@Composable
+fun WorkoutLayout(
+    camera: @Composable BoxScope.() -> Unit,
+    header: @Composable ColumnScope.() -> Unit,
+    footer: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        if (maxWidth > maxHeight) {
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), content = camera)
+                Column(Modifier.width(SIDE_PANEL_WIDTH).fillMaxHeight().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    header()
+                    Spacer(Modifier.weight(1f))
+                    footer()
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChipView(HudText.criterion("Độ sâu", CriterionRecord.of(rep?.depth), hasTemplate))
-                ChipView(HudText.criterion("Nhịp", CriterionRecord.of(rep?.tempo), hasTemplate))
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp), content = header)
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), content = camera)
+                Column(Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp), content = footer)
             }
         }
     }
 }
 
-@Composable
-private fun Metric(label: String, value: String) {
-    Column {
-        Text(label, color = SquatPalette.Muted, style = MaterialTheme.typography.labelSmall)
-        Text(value, color = SquatPalette.Text, style = MaterialTheme.typography.titleMedium)
-    }
-}
+private val SIDE_PANEL_WIDTH = 360.dp
 
 enum class HudButtonKind { PRIMARY, DANGER, SECONDARY }
 
