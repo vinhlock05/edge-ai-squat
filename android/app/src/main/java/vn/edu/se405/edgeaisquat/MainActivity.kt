@@ -568,6 +568,10 @@ private fun CameraScreen(activity: ComponentActivity) {
             Text("Khung xương chỉ để quan sát, có thể trễ khi di chuyển.", style = MaterialTheme.typography.bodySmall,
                 color = SquatPalette.Muted)
             Text(sideText(live?.side), style = MaterialTheme.typography.bodyMedium)
+            // A new session chooses the leg again; allowed only before any repetition.
+            TextButton(onClick = { sessionNonce++; showSettings = false }, enabled = !settingsLocked) {
+                Text("Hiệu chỉnh lại (chọn lại chân)")
+            }
             if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive) {
                 TextButton(onClick = { traceRun?.close(); traceActive = false }) { Text("Dừng ghi kiểm thử") }
             }
@@ -742,29 +746,30 @@ private fun DrawScope.drawPose(points: Map<Int, Offset>) {
 }
 
 /**
- * Live overlay: only the joints the analysis uses (shoulder, hip, knee, ankle). Once
- * calibration has chosen the leg, only that side is drawn and the knee is ringed;
- * before that, both sides are drawn faintly. The diagnostic preview keeps all 33 points.
+ * Live overlay: the whole MediaPipe skeleton, thin and white, so the user sees both sides
+ * are tracked. Once calibration has chosen the leg, that side's shoulder-hip-knee-ankle
+ * chain (the joints the analysis reads) is drawn on top in mint and the knee is ringed.
  */
 private fun DrawScope.drawSquatChain(points: Map<Int, Offset>, side: ObservedSide?) {
-    val sides = side?.let { listOf(it) } ?: ObservedSide.entries
-    val strong = side != null
-    val line = if (strong) SquatPalette.Mint else Color.White.copy(alpha = 0.55f)
-    for (s in sides) {
-        val chain = listOf(s.shoulder, s.hip, s.knee, s.ankle).map { points[it] }
-        chain.zipWithNext().forEach { (a, b) ->
-            if (a != null && b != null) {
-                drawLine(line, a, b, strokeWidth = (if (strong) 7 else 4).dp.toPx(), cap = StrokeCap.Round)
-            }
-        }
-        chain.filterNotNull().forEach {
-            drawCircle(SquatPalette.Ink, radius = (if (strong) 9 else 6).dp.toPx(), center = it)
-            drawCircle(Color.White, radius = (if (strong) 6 else 4).dp.toPx(), center = it)
-        }
-        if (strong) points[s.knee]?.let {
-            drawCircle(SquatPalette.Mint, radius = 16.dp.toPx(), center = it, style = Stroke(width = 3.dp.toPx()))
-        }
+    for ((start, end) in POSE_CONNECTIONS) {
+        val a = points[start]
+        val b = points[end]
+        if (a != null && b != null) drawLine(Color.White.copy(alpha = 0.6f), a, b, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
     }
+    points.values.forEach {
+        drawCircle(SquatPalette.Ink, radius = 5.dp.toPx(), center = it)
+        drawCircle(Color.White, radius = 3.dp.toPx(), center = it)
+    }
+    val s = side ?: return
+    val chain = listOf(s.shoulder, s.hip, s.knee, s.ankle).map { points[it] }
+    chain.zipWithNext().forEach { (a, b) ->
+        if (a != null && b != null) drawLine(SquatPalette.Mint, a, b, strokeWidth = 7.dp.toPx(), cap = StrokeCap.Round)
+    }
+    chain.filterNotNull().forEach {
+        drawCircle(SquatPalette.Ink, radius = 9.dp.toPx(), center = it)
+        drawCircle(Color.White, radius = 6.dp.toPx(), center = it)
+    }
+    points[s.knee]?.let { drawCircle(SquatPalette.Mint, radius = 16.dp.toPx(), center = it, style = Stroke(width = 3.dp.toPx())) }
 }
 
 @Composable
