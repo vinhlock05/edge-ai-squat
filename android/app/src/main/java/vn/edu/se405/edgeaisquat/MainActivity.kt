@@ -97,6 +97,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
 import vn.edu.se405.edgeaisquat.ui.live.Banner
 import vn.edu.se405.edgeaisquat.ui.live.Glass
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -490,7 +493,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                 if (overlayEnabled && currentOverlay != null) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         if (size.width.toInt() == currentOverlay.viewWidth && size.height.toInt() == currentOverlay.viewHeight) {
-                            drawPose(currentOverlay.points)
+                            drawSquatChain(currentOverlay.points, live?.side?.side)
                         }
                     }
                 }
@@ -739,6 +742,32 @@ private fun DrawScope.drawPose(points: Map<Int, Offset>) {
     points.values.forEach {
         drawCircle(SquatPalette.Ink, radius = 6.dp.toPx(), center = it)
         drawCircle(Color.White, radius = 4.dp.toPx(), center = it)
+    }
+}
+
+/**
+ * Live overlay: only the joints the analysis uses (shoulder, hip, knee, ankle). Once
+ * calibration has chosen the leg, only that side is drawn and the knee is ringed;
+ * before that, both sides are drawn faintly. The diagnostic preview keeps all 33 points.
+ */
+private fun DrawScope.drawSquatChain(points: Map<Int, Offset>, side: ObservedSide?) {
+    val sides = side?.let { listOf(it) } ?: ObservedSide.entries
+    val strong = side != null
+    val line = if (strong) SquatPalette.Mint else Color.White.copy(alpha = 0.55f)
+    for (s in sides) {
+        val chain = listOf(s.shoulder, s.hip, s.knee, s.ankle).map { points[it] }
+        chain.zipWithNext().forEach { (a, b) ->
+            if (a != null && b != null) {
+                drawLine(line, a, b, strokeWidth = (if (strong) 7 else 4).dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+        chain.filterNotNull().forEach {
+            drawCircle(SquatPalette.Ink, radius = (if (strong) 9 else 6).dp.toPx(), center = it)
+            drawCircle(Color.White, radius = (if (strong) 6 else 4).dp.toPx(), center = it)
+        }
+        if (strong) points[s.knee]?.let {
+            drawCircle(SquatPalette.Mint, radius = 16.dp.toPx(), center = it, style = Stroke(width = 3.dp.toPx()))
+        }
     }
 }
 
