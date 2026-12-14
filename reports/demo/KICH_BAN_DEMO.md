@@ -5,14 +5,14 @@
 - Video dự phòng cho buổi báo cáo GĐ4 SE400.
 
 **Nguồn quay:** phần A và D của buổi đo trên điện thoại (`docs/31`).
-- Quay màn hình bằng scrcpy (có cả tiếng của app).
-- Máy thứ hai quay cảnh người tập.
+- Quay màn hình bằng scrcpy (có cả tiếng của app). Vùng camera trên màn hình app đã cho thấy người tập.
+- Chỉ có một điện thoại nên không có góc quay thứ hai; nếu laptop có webcam thì có thể quay thêm cảnh người tập để chèn góc nhỏ.
 
 File video lưu ngoài Git.
 
 ## Bố trí khi quay
 
-- Máy đo trên giá, quay ngang, thấy đủ hông, gối, cổ chân.
+- Máy đo trên giá, dựng dọc, thấy đủ hông, gối, cổ chân.
 - Pose Full, B0, đã có mẫu cá nhân 5 lượt; bật âm thanh.
 - Mỗi cảnh bắt đầu từ màn hình chính của app, để người xem thấy rõ bắt đầu và kết thúc.
 

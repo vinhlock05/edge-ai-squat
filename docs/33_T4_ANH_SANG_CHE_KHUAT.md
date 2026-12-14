@@ -18,7 +18,7 @@ Danh sách điều kiện và số lần tập dự định nằm trong `experim
 
 - Cùng máy, cùng vị trí giá như buổi đo; pose **Full**, phương pháp **B0**, đã hiệu chỉnh ở điều kiện đủ sáng.
 - Mỗi điều kiện 1 clip khoảng 1 phút, squat đều đúng **10 lần**.
-- Quay màn hình (scrcpy) để có số app đếm và trạng thái từng lúc. Máy thứ hai quay video sạch.
+- Quay màn hình (scrcpy, cùng cấu hình với `docs/31`) để có số app đếm và trạng thái từng lúc. Chỉ có một máy: tắt khung xương (⚙ → Ẩn) trước mỗi clip; video sạch là bản ghi đó cắt đúng vùng camera.
 - Thứ tự cố định: SÁNG → TỐI → CHE.
 
 ## Chỉ số (chốt trước khi đo)
@@ -26,7 +26,7 @@ Danh sách điều kiện và số lần tập dự định nằm trong `experim
 | Chỉ số | Định nghĩa |
 |---|---|
 | Tỉ lệ UNKNOWN | Thời gian app ở trạng thái mất dấu hoặc chất lượng thấp / thời lượng clip, đọc từ log phiên hoặc trace |
-| Số lần app đếm | So với 10 lần dự định; số thật đếm lại từ video sạch |
+| Số lần app đếm | So với 10 lần dự định; số thật đếm lại từ video sạch (bản ghi scrcpy đã cắt vùng camera) |
 | Trạng thái C1/C2 | Số lần MATCH / DEVIATION / UNKNOWN (nếu có mẫu) |
 
 Không so với P1 trong T4; chỉ mô tả hành vi bản demo.
