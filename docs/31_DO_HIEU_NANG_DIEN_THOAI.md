@@ -10,7 +10,7 @@ Tài liệu này chỉ là protocol. Kết quả ghi ở mục "Kết quả" sau
 
 | Mục | Giá trị |
 |---|---|
-| Code | nhánh `feature/d14-measure-prep` tại `96a8913` (giao diện HUD mới: camera một vùng riêng, chữ số ở dải trên/dưới hoặc cột phải khi quay ngang; `domain/` không đổi so với `main` 772b56c nên cách đếm và chấm giữ nguyên), build debug với `-PcollectPoseTrace=true` |
+| Code | nhánh `feature/d14-measure-prep` tại `96a8913` (giao diện HUD mới: camera một vùng riêng, chữ số ở dải trên/dưới; `domain/` không đổi so với `main` 772b56c nên cách đếm và chấm giữ nguyên), build debug với `-PcollectPoseTrace=true` |
 | APK | `app-debug-trace-96a8913-full-lite.apk`, SHA-256 `dd3e7419…3da2` |
 | Model trong APK | Full `4eaa5eb7…c4ad`, Lite `59929e1d…574a` (app tự kiểm hash khi mở trace) |
 | Thiết bị | Xiaomi POCO 2511FPC34G, Android 17 (API 37, bản `CP2A.260605.016`, đọc qua `adb` ngày 14/12); duy nhất một máy, không có máy quay thứ hai |
@@ -18,7 +18,7 @@ Tài liệu này chỉ là protocol. Kết quả ghi ở mục "Kết quả" sau
 
 **Điều kiện cố định cả buổi:**
 - Cùng chỗ đứng, cùng ánh sáng phòng.
-- Máy đặt trên giá, quay ngang.
+- Máy đặt trên giá, **dựng dọc** (giao diện chỉ hoàn thiện cho màn hình dọc), nhìn nghiêng, thấy đủ từ đầu tới bàn chân.
 - Tắt app nền, độ sáng màn hình cố định.
 - Ghi nhiệt độ phòng nếu biết.
 - **scrcpy chiếu màn hình lên laptop** suốt các phần 0, A, B, D, E, F với **cùng một cấu hình** (`--max-size=1024 --max-fps=30 --video-bit-rate=4M`), vì người tập đứng trước camera sau và chỉ nhìn được màn hình qua laptop. scrcpy ghi luôn ra file; ghi file không thêm tải cho điện thoại so với chỉ chiếu.
