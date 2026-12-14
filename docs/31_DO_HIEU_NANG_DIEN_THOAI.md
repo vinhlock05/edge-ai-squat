@@ -10,10 +10,10 @@ Tài liệu này chỉ là protocol. Kết quả ghi ở mục "Kết quả" sau
 
 | Mục | Giá trị |
 |---|---|
-| Code | `main` 772b56c, build debug với `-PcollectPoseTrace=true` |
-| APK | `app-debug-trace-772b56c-full-lite.apk`, SHA-256 `e06c6d4c…aa53fa` |
+| Code | nhánh `feature/d14-measure-prep` tại `df2f2b0` (giao diện HUD mới, cách đếm và chấm giữ nguyên `main` 772b56c), build debug với `-PcollectPoseTrace=true` |
+| APK | `app-debug-trace-df2f2b0-full-lite.apk`, SHA-256 `5461663f…a7bfc` |
 | Model trong APK | Full `4eaa5eb7…c4ad`, Lite `59929e1d…574a` (app tự kiểm hash khi mở trace) |
-| Thiết bị | Xiaomi POCO 2511FPC34G, Android 16; duy nhất một máy |
+| Thiết bị | Xiaomi POCO 2511FPC34G, Android 17 (API 37, bản `CP2A.260605.016`, đọc qua `adb` ngày 14/12); duy nhất một máy |
 | Suy luận | MediaPipe Tasks 1.0.0, CPU, `RunningMode.VIDEO`; CameraX `STRATEGY_KEEP_ONLY_LATEST` |
 
 **Điều kiện cố định cả buổi:**
@@ -39,13 +39,13 @@ Ghi giờ bắt đầu/kết thúc từng phần vào `moc-thoi-gian.txt` của 
 
 ### Mỗi lượt B
 
-1. Kết thúc phiên đang chạy (nếu có). Chọn model của lượt; app mở một trace mới cho model đó.
+1. Kết thúc phiên đang chạy (nếu có). Chọn model của lượt (nút ⚙ → Mô hình pose); app mở một trace mới cho model đó.
 2. Trên laptop, chạy:
    ```
    adb_resource_sampler.py --run-id d14_<full|lite>_<1|2> --config-id <full|lite>_cpu --duration-s 270 --interval-s 5 --model-profile <Full|Lite>_CPU
    ```
 3. Bắt đầu phiên, hiệu chỉnh, rồi squat đều liên tục khoảng 4 phút 30 giây (khoảng 1 lượt/3 s, đếm nhịp).
-4. Bấm "Dừng ghi kiểm thử". Kéo trace về `trace/d14_<model>_<n>/` bằng `pull_pose_trace.py`.
+4. Bấm ô đỏ "■ Dừng ghi kiểm thử" trên màn hình. Kéo trace về `trace/d14_<model>_<n>/` bằng `pull_pose_trace.py`.
 5. Nghỉ 2 phút rồi sang lượt tiếp.
 
 ### Lượt pin (C2)
