@@ -28,15 +28,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +44,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -81,9 +76,6 @@ import vn.edu.se405.edgeaisquat.history.SessionRecord
 import vn.edu.se405.edgeaisquat.history.TemplateStore
 import vn.edu.se405.edgeaisquat.domain.assessment.SquatTemplate
 import vn.edu.se405.edgeaisquat.ui.history.HistorySection
-import vn.edu.se405.edgeaisquat.ui.session.lastRepText
-import vn.edu.se405.edgeaisquat.ui.session.liveStatusText
-import vn.edu.se405.edgeaisquat.ui.session.phaseText
 import vn.edu.se405.edgeaisquat.ui.session.sideText
 import vn.edu.se405.edgeaisquat.ui.session.templateSideBlockText
 import vn.edu.se405.edgeaisquat.pose.PoseEngine
@@ -97,26 +89,42 @@ import vn.edu.se405.edgeaisquat.telemetry.TraceStage
 import vn.edu.se405.edgeaisquat.pose.mapPosePoint
 import vn.edu.se405.edgeaisquat.pose.orientedToBufferPoint
 import java.util.UUID
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import vn.edu.se405.edgeaisquat.ui.live.Banner
+import vn.edu.se405.edgeaisquat.ui.live.Glass
+import androidx.compose.foundation.shape.RoundedCornerShape
+import vn.edu.se405.edgeaisquat.ui.live.HudButton
+import vn.edu.se405.edgeaisquat.ui.live.HudButtonKind
+import vn.edu.se405.edgeaisquat.ui.live.HudText
+import vn.edu.se405.edgeaisquat.ui.live.InfoPill
+import vn.edu.se405.edgeaisquat.ui.live.LastRepCard
+import vn.edu.se405.edgeaisquat.ui.live.RepCounter
+import vn.edu.se405.edgeaisquat.ui.live.WorkoutLayout
+import vn.edu.se405.edgeaisquat.ui.live.Segmented
+import vn.edu.se405.edgeaisquat.ui.live.SquatPalette
+import vn.edu.se405.edgeaisquat.ui.live.SquatTheme
+import vn.edu.se405.edgeaisquat.ui.live.StatusPill
+import vn.edu.se405.edgeaisquat.ui.live.Tone
+import vn.edu.se405.edgeaisquat.ui.session.legName
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SquatColors = lightColorScheme(
-    primary = Color(0xFF087F70),
-    onPrimary = Color.White,
-    background = Color(0xFFF5F8F7),
-    surface = Color.White,
-    onSurface = Color(0xFF172B28),
-)
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
         setContent {
-            MaterialTheme(colorScheme = SquatColors) {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { CameraScreen(this) }
+            SquatTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = SquatPalette.Ink) { CameraScreen(this) }
             }
         }
     }
@@ -453,181 +461,221 @@ private fun CameraScreen(activity: ComponentActivity) {
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-        val previewHeight = (maxHeight * .55f).coerceIn(240.dp, 520.dp)
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Edge AI Squat", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text("Đặt điện thoại nhìn nghiêng, thấy rõ toàn thân.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!granted) {
-                Text("Cho phép camera để bắt đầu xem tư thế của bạn.")
-                Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("Cho phép camera") }
-                TextButton(onClick = {
+    val live = liveSnapshot
+    val sessionHasReps = live != null && live.completedRepetitions + live.interruptedRepetitions > 0
+    // Switching method or model starts a new session: only before any repetition (no session lost by a tap).
+    val settingsLocked = live?.state == SessionState.ACTIVE || sessionHasReps
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxSize().background(SquatPalette.Ink)) {
+        if (!granted) {
+            PermissionPrompt(
+                onRequest = { launcher.launch(Manifest.permission.CAMERA) },
+                onOpenSettings = {
                     activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
-                }) { Text("Mở cài đặt ứng dụng") }
-            } else {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        if (diagnosticVisible) Text("Preview")
-                        Box(modifier = Modifier.fillMaxWidth().height(if (diagnosticVisible) 200.dp else previewHeight).clip(RoundedCornerShape(20.dp)).background(Color.Black).clipToBounds()) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = {
-                                    PreviewView(it).apply {
-                                        // TextureView participates in Compose clipping and z-order.
-                                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                                        scaleType = PreviewView.ScaleType.FIT_CENTER
-                                    }.also { view -> previewView = view }
-                                },
-                            )
-                            val currentOverlay = liveOverlay
-                            if (overlayEnabled && currentOverlay != null) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    if (size.width.toInt() == currentOverlay.viewWidth && size.height.toInt() == currentOverlay.viewHeight) {
-                                        drawPose(currentOverlay.points)
-                                    }
-                                }
+                },
+            )
+        } else {
+            val currentOverlay = liveOverlay
+            val badge = HudText.status(live)
+            WorkoutLayout(
+                camera = {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = {
+                            PreviewView(it).apply {
+                                // TextureView participates in Compose clipping and z-order.
+                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                // Whole body stays visible: never crop the image the user is judged on.
+                                scaleType = PreviewView.ScaleType.FIT_CENTER
+                            }.also { view -> previewView = view }
+                        },
+                    )
+                    if (overlayEnabled && currentOverlay != null) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            if (size.width.toInt() == currentOverlay.viewWidth && size.height.toInt() == currentOverlay.viewHeight) {
+                                drawPose(currentOverlay.points)
                             }
                         }
                     }
-                    if (diagnosticVisible) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Analyzer đã xoay")
-                            val sample = analyzerImage
-                            if (sample != null) {
-                                Image(
-                                    bitmap = sample,
-                                    contentDescription = "Ảnh analyzer đã xoay",
-                                    modifier = Modifier.fillMaxWidth().height(200.dp).clipToBounds(),
-                                    contentScale = ContentScale.Fit,
-                                )
-                            } else Text("Đang chờ ảnh analyzer…")
+                },
+                header = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(Modifier.weight(1f)) { StatusPill(badge) }
+                        InfoPill(hudConfig(method, poseModel, live), onClick = { showSettings = true }, accent = SquatPalette.Text)
+                    }
+                    // Framing check needs the overlay's landmarks; it is hidden when the overlay is off.
+                    if (overlayEnabled) StatusPill(HudText.framing(currentOverlay?.visible.orEmpty(), live?.side?.side))
+                    val showTraceStop = BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive
+                    if (badge.hint != null || showTraceStop) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(badge.hint.orEmpty(), color = SquatPalette.Muted, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2, modifier = Modifier.weight(1f))
+                            if (showTraceStop) {
+                                InfoPill("■ Dừng ghi kiểm thử", onClick = { traceRun?.close(); traceActive = false }, accent = SquatPalette.Coral)
+                            }
                         }
                     }
-                }
-                Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            when (poseStatus) {
-                                PoseStatus.SUCCESS -> "Đã nhận diện người"
-                                PoseStatus.NO_POSE -> "Chưa thấy người trong khung"
-                                else -> "Đang chờ nhận diện"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text("Khung xương chỉ để quan sát, có thể trễ khi di chuyển.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                footer = {
+                    templateSideBlockText(activeTemplate, live?.side?.side)?.let { Banner(it, Tone.WARN) }
+                    listOfNotNull(error, poseError).forEach { Banner(it, Tone.ALERT) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RepCounter(live?.completedRepetitions ?: 0, live?.phase, live?.interruptedRepetitions ?: 0)
+                        LastRepCard(live?.lastRep, activeTemplate != null, Modifier.weight(1f))
                     }
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                poseError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                OutlinedButton(onClick = {
-                    overlayEnabled = !overlayEnabled
-                    if (!overlayEnabled) liveOverlay = null
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (overlayEnabled) "Ẩn khung xương" else "Hiện khung xương")
-                }
-                Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val live = liveSnapshot
-                        Text(liveStatusText(live), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Số lần hoàn tất: ${live?.completedRepetitions ?: 0}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Pha: ${phaseText(live?.phase)} · Lần bị gián đoạn (không tính): ${live?.interruptedRepetitions ?: 0}", style = MaterialTheme.typography.bodyMedium)
-                        Text("${live?.methodId ?: "B0"} · ${lastRepText(live?.lastRep, activeTemplate != null)}", style = MaterialTheme.typography.bodyMedium)
-                        Text(sideText(live?.side), style = MaterialTheme.typography.bodySmall)
-                        templateSideBlockText(activeTemplate, live?.side?.side)?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        when {
+                            live?.canStart == true -> HudButton("Bắt đầu tập", HudButtonKind.PRIMARY, { startWorkout?.invoke() }, 1.4f)
+                            live?.state == SessionState.ACTIVE -> HudButton("Dừng tập", HudButtonKind.DANGER, { stopWorkout?.invoke() }, 1.4f)
                         }
+                        if (sessionHasReps) HudButton("Kết thúc & lưu", HudButtonKind.SECONDARY, { finishWorkout?.invoke() })
+                        HudButton("Lịch sử", HudButtonKind.SECONDARY, { showHistory = true }, 0.8f)
                     }
-                }
-                if (liveSnapshot?.canStart == true) Button(onClick = { startWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Bắt đầu tập") }
-                if (liveSnapshot?.state == SessionState.ACTIVE) OutlinedButton(onClick = { stopWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Dừng tập") }
-                val live = liveSnapshot
-                val sessionHasReps = live != null && live.completedRepetitions + live.interruptedRepetitions > 0
-                if (sessionHasReps) {
-                    OutlinedButton(onClick = { finishWorkout?.invoke() }, modifier = Modifier.fillMaxWidth()) { Text("Kết thúc phiên và lưu") }
-                }
-                // Switching method ends the session, so it is offered only before any repetition;
-                // otherwise the user finishes (and saves) explicitly first. No session is lost by a tap.
-                if (live?.state != SessionState.ACTIVE && !sessionHasReps) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AnalysisMethod.entries.forEach { m ->
-                            if (m == method) Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text("Đang dùng $m") }
-                            else OutlinedButton(onClick = { method = m }, modifier = Modifier.weight(1f)) { Text("Đổi sang $m") }
-                        }
-                    }
-                } else if (sessionHasReps && live?.state != SessionState.ACTIVE) {
-                    Text("Phương pháp ${method}. Kết thúc phiên để đổi sang phương pháp khác.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                // Same guard as switching method: a new session, offered only before any repetition.
-                if (poseModels.size > 1 && live?.state != SessionState.ACTIVE && !sessionHasReps) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        poseModels.forEach { m ->
-                            if (m == poseModel) Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) { Text("Pose ${m.label}") }
-                            else OutlinedButton(onClick = { poseModel = m }, modifier = Modifier.weight(1f)) { Text("Đổi pose ${m.label}") }
-                        }
-                    }
-                }
-                TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Ẩn lịch sử" else "Xem lịch sử phiên") }
-                historyError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (showHistory) HistorySection(
-                    records = historyRecords,
-                    activeTemplate = activeTemplate,
-                    templateLocked = live?.state == SessionState.ACTIVE || sessionHasReps,
-                    onUseAsTemplate = { record ->
-                        val built = TemplateStore.fromSession(record)
-                        if (built == null) historyError = "Phiên cần ít nhất 3 lần hoàn tất có số đo." else changeTemplate(built)
-                    },
-                    onClearTemplate = { changeTemplate(null) },
-                )
-                if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive) {
-                    TextButton(onClick = { traceRun?.close(); traceActive = false }) {
-                        Text("Dừng ghi kiểm thử")
-                    }
-                }
-                if (BuildConfig.DEBUG && BuildConfig.SHOW_POSE_DIAGNOSTICS) {
-                    TextButton(onClick = {
-                        showTools = !showTools
-                        if (!showTools) {
-                            skeletonGeneration.incrementAndGet()
-                            skeletonVisible = false
-                            skeletonEnabled.set(false)
-                            skeletonSample = null
-                            diagnosticGeneration.incrementAndGet()
-                            diagnosticVisible = false
-                            diagnosticEnabled.set(false)
-                            analyzerImage = null
-                        }
-                    }) { Text(if (showTools) "Ẩn thông tin kiểm thử" else "Thông tin kiểm thử") }
-                }
-                if (BuildConfig.DEBUG && BuildConfig.SHOW_POSE_DIAGNOSTICS && showTools) {
-                    Text(frameSummary, style = MaterialTheme.typography.bodySmall)
-                    Text(poseSummary, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = {
+                },
+            )
+        }
+    }
+
+    if (showSettings) {
+        HudSheet(onDismiss = { showSettings = false }) {
+            Text("Cài đặt phiên", style = MaterialTheme.typography.titleLarge)
+            Text("Phương pháp phân tích", style = MaterialTheme.typography.labelLarge, color = SquatPalette.Muted)
+            Segmented(AnalysisMethod.entries, method, { "$it" }, enabled = !settingsLocked) { method = it }
+            if (poseModels.size > 1) {
+                Text("Mô hình pose", style = MaterialTheme.typography.labelLarge, color = SquatPalette.Muted)
+                Segmented(poseModels, poseModel, { it.label }, enabled = !settingsLocked) { poseModel = it }
+            }
+            if (settingsLocked) {
+                Text("Phiên đang có lượt tập: kết thúc phiên để đổi phương pháp hoặc mô hình.",
+                    style = MaterialTheme.typography.bodySmall, color = SquatPalette.Amber)
+            }
+            Text("Khung xương trên camera", style = MaterialTheme.typography.labelLarge, color = SquatPalette.Muted)
+            Segmented(listOf(true, false), overlayEnabled, { if (it) "Hiện" else "Ẩn" }, enabled = true) {
+                overlayEnabled = it
+                if (!it) liveOverlay = null
+            }
+            Text("Khung xương chỉ để quan sát, có thể trễ khi di chuyển.", style = MaterialTheme.typography.bodySmall,
+                color = SquatPalette.Muted)
+            Text(sideText(live?.side), style = MaterialTheme.typography.bodyMedium)
+            // A new session chooses the leg again; allowed only before any repetition.
+            TextButton(onClick = { sessionNonce++; showSettings = false }, enabled = !settingsLocked) {
+                Text("Hiệu chỉnh lại (chọn lại chân)")
+            }
+            if (BuildConfig.DEBUG && BuildConfig.COLLECT_POSE_TRACE && traceActive) {
+                TextButton(onClick = { traceRun?.close(); traceActive = false }) { Text("Dừng ghi kiểm thử") }
+            }
+            if (BuildConfig.DEBUG && BuildConfig.SHOW_POSE_DIAGNOSTICS) {
+                TextButton(onClick = {
+                    showTools = !showTools
+                    if (!showTools) {
                         skeletonGeneration.incrementAndGet()
-                        skeletonVisible = !skeletonVisible
-                        skeletonEnabled.set(skeletonVisible)
-                        if (!skeletonVisible) skeletonSample = null
-                    }) { Text(if (skeletonVisible) "Ẩn ảnh khớp" else "Xem ảnh khớp theo frame") }
-                    TextButton(onClick = {
+                        skeletonVisible = false
+                        skeletonEnabled.set(false)
+                        skeletonSample = null
                         diagnosticGeneration.incrementAndGet()
-                        diagnosticVisible = !diagnosticVisible
-                        diagnosticEnabled.set(diagnosticVisible)
-                        if (!diagnosticVisible) analyzerImage = null
-                    }) { Text(if (diagnosticVisible) "Ẩn ảnh analyzer" else "So sánh ảnh analyzer") }
-                    if (diagnosticVisible) Text("Ảnh analyzer cập nhật khoảng mỗi giây, chỉ xem trong bộ nhớ; không lưu ảnh.", style = MaterialTheme.typography.bodySmall)
-                    if (skeletonVisible) {
-                        Text("Ảnh và khung xương từ cùng frame, cập nhật khoảng mỗi giây; không lưu ảnh.")
-                        val sample = skeletonSample
-                        if (sample == null) Text("Đang chờ kết quả pose…")
-                        else {
-                            Text("Khung xương ước lượng · frame ${sample.frameId}")
-                            SkeletonPreview(sample)
-                        }
+                        diagnosticVisible = false
+                        diagnosticEnabled.set(false)
+                        analyzerImage = null
+                    }
+                }) { Text(if (showTools) "Ẩn thông tin kiểm thử" else "Thông tin kiểm thử") }
+            }
+            if (BuildConfig.DEBUG && BuildConfig.SHOW_POSE_DIAGNOSTICS && showTools) {
+                Text(frameSummary, style = MaterialTheme.typography.bodySmall)
+                Text(poseSummary, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    skeletonGeneration.incrementAndGet()
+                    skeletonVisible = !skeletonVisible
+                    skeletonEnabled.set(skeletonVisible)
+                    if (!skeletonVisible) skeletonSample = null
+                }) { Text(if (skeletonVisible) "Ẩn ảnh khớp" else "Xem ảnh khớp theo frame") }
+                TextButton(onClick = {
+                    diagnosticGeneration.incrementAndGet()
+                    diagnosticVisible = !diagnosticVisible
+                    diagnosticEnabled.set(diagnosticVisible)
+                    if (!diagnosticVisible) analyzerImage = null
+                }) { Text(if (diagnosticVisible) "Ẩn ảnh analyzer" else "Xem ảnh analyzer đã xoay") }
+                if (diagnosticVisible) {
+                    Text("Ảnh analyzer cập nhật khoảng mỗi giây, chỉ xem trong bộ nhớ; không lưu ảnh.", style = MaterialTheme.typography.bodySmall)
+                    val sample = analyzerImage
+                    if (sample != null) {
+                        Image(bitmap = sample, contentDescription = "Ảnh analyzer đã xoay",
+                            modifier = Modifier.fillMaxWidth().height(220.dp).clipToBounds(), contentScale = ContentScale.Fit)
+                    } else Text("Đang chờ ảnh analyzer…")
+                }
+                if (skeletonVisible) {
+                    Text("Ảnh và khung xương từ cùng frame, cập nhật khoảng mỗi giây; không lưu ảnh.")
+                    val sample = skeletonSample
+                    if (sample == null) Text("Đang chờ kết quả pose…")
+                    else {
+                        Text("Khung xương ước lượng · frame ${sample.frameId}")
+                        SkeletonPreview(sample)
                     }
                 }
             }
         }
+    }
+
+    if (showHistory) {
+        HudSheet(onDismiss = { showHistory = false }) {
+            historyError?.let { Banner(it, Tone.ALERT) }
+            HistorySection(
+                records = historyRecords,
+                activeTemplate = activeTemplate,
+                templateLocked = settingsLocked,
+                onUseAsTemplate = { record ->
+                    val built = TemplateStore.fromSession(record)
+                    if (built == null) historyError = "Phiên cần ít nhất 3 lần hoàn tất có số đo." else changeTemplate(built)
+                },
+                onClearTemplate = { changeTemplate(null) },
+            )
+        }
+    }
+}
+
+/** Method · model · observed leg; tapping it opens the session settings. */
+private fun hudConfig(method: AnalysisMethod, model: PoseModel, live: LiveSnapshot?): String {
+    val leg = live?.side?.side?.let { " · chân ${legName(it)}" } ?: ""
+    return "$method · ${model.label}$leg  ⚙"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HudSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = SquatPalette.Panel,
+        contentColor = SquatPalette.Text,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) { content() }
+    }
+}
+
+@Composable
+private fun PermissionPrompt(onRequest: () -> Unit, onOpenSettings: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Edge AI Squat", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+        Spacer(Modifier.height(8.dp))
+        Text("Đếm lượt và so độ sâu, nhịp squat với mẫu của chính bạn. Mọi xử lý chạy trên điện thoại, không gửi ảnh đi đâu.",
+            style = MaterialTheme.typography.bodyLarge, color = SquatPalette.Muted)
+        Spacer(Modifier.height(24.dp))
+        Row { HudButton("Cho phép camera", HudButtonKind.PRIMARY, onRequest) }
+        TextButton(onClick = onOpenSettings) { Text("Mở cài đặt ứng dụng") }
     }
 }
 
@@ -643,6 +691,8 @@ private const val OVERLAY_MAX_AGE_MS = 500L
 
 private data class LiveOverlay(
     val points: Map<Int, Offset>,
+    /** Indices inside the preview and above the analysis visibility gate (framing check). */
+    val visible: Set<Int>,
     val viewWidth: Int,
     val viewHeight: Int,
     val receivedMonoMs: Long,
@@ -673,16 +723,23 @@ private fun mapToPreview(observation: PoseObservation, frame: OrientedFrame, vie
             null
         } else landmark.index to Offset(point[0], point[1])
     }.toMap()
-    return LiveOverlay(points, view.width, view.height, frame.receivedMonoMs)
+    val gate = DemoConfigs.quality.minVisibility ?: 0f
+    val visible = observation.landmarks
+        .filter { it.index in points && (it.visibility ?: 1f) >= gate }
+        .map { it.index }.toSet()
+    return LiveOverlay(points, visible, view.width, view.height, frame.receivedMonoMs)
 }
 
 private fun DrawScope.drawPose(points: Map<Int, Offset>) {
     for ((start, end) in POSE_CONNECTIONS) {
         val a = points[start]
         val b = points[end]
-        if (a != null && b != null) drawLine(Color.Green, a, b, strokeWidth = 4.dp.toPx())
+        if (a != null && b != null) drawLine(SquatPalette.Mint.copy(alpha = 0.9f), a, b, strokeWidth = 4.dp.toPx())
     }
-    points.values.forEach { drawCircle(Color.Yellow, radius = 4.dp.toPx(), center = it) }
+    points.values.forEach {
+        drawCircle(SquatPalette.Ink, radius = 6.dp.toPx(), center = it)
+        drawCircle(Color.White, radius = 4.dp.toPx(), center = it)
+    }
 }
 
 @Composable

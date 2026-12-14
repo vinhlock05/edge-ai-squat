@@ -1,0 +1,4 @@
+condition_id,description,planned_reps,pose_model,method,order
+T4_SANG,Đủ sáng: đèn phòng như phần B,10,Full,B0,1
+T4_TOI,Thiếu sáng: tắt đèn chính chỉ để đèn phụ,10,Full,B0,2
+T4_CHE,Ghế che nửa dưới cẳng chân phía camera,10,Full,B0,3

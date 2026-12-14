@@ -1,6 +1,14 @@
 package vn.edu.se405.edgeaisquat.ui.history
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
+import vn.edu.se405.edgeaisquat.ui.live.CriterionChip
+import vn.edu.se405.edgeaisquat.ui.live.HudText
+import vn.edu.se405.edgeaisquat.ui.live.SquatPalette
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,7 +105,7 @@ object HistoryText {
 }
 
 /**
- * C04: minimal history list; tap a session to see its repetition timeline. A session with
+ * C04: history list; tap a session to see its repetition timeline. A session with
  * enough measured repetitions can become the PERSONAL C1/C2 template (not a validated one).
  * Template buttons are hidden while [templateLocked] (a session with repetitions is open).
  */
@@ -110,29 +118,43 @@ fun HistorySection(
     onClearTemplate: () -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
-    val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("vi-VN"))
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Lịch sử phiên", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        if (activeTemplate != null) {
-            Text(HistoryText.template(activeTemplate), style = MaterialTheme.typography.bodySmall)
-            if (!templateLocked) TextButton(onClick = onClearTemplate) { Text("Bỏ mẫu (C1/C2 về UNKNOWN)") }
-        } else {
-            Text("Chưa có mẫu: C1/C2 là UNKNOWN. Chọn một phiên tập chuẩn (≥ ${TemplateBuilder.MIN_REFERENCE_REPS} lần) làm mẫu.",
-                style = MaterialTheme.typography.bodySmall)
+    val dateFormat = SimpleDateFormat("dd/MM/yyyy · HH:mm", Locale.forLanguageTag("vi-VN"))
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Lịch sử phiên", style = MaterialTheme.typography.titleLarge)
+        TemplateCard(activeTemplate, templateLocked, onClearTemplate)
+        if (records.isEmpty()) {
+            Text("Chưa có phiên nào được lưu.", style = MaterialTheme.typography.bodyMedium, color = SquatPalette.Muted)
         }
-        if (records.isEmpty()) Text("Chưa có phiên nào được lưu.", style = MaterialTheme.typography.bodyMedium)
         records.forEach { r ->
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.fillMaxWidth().clickable { expanded = if (expanded == r.sessionId) null else r.sessionId }) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(dateFormat.format(Date(r.startedWallMs)), fontWeight = FontWeight.SemiBold)
-                    Text(HistoryText.summary(r), style = MaterialTheme.typography.bodyMedium)
-                    if (expanded == r.sessionId) {
-                        Text("Cấu hình ${r.configStatus}", style = MaterialTheme.typography.bodySmall)
-                        Text(HistoryText.assessedWith(r), style = MaterialTheme.typography.bodySmall)
-                        Text(HistoryText.side(r), style = MaterialTheme.typography.bodySmall)
-                        HistoryText.feedbackSummary(r)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        r.reps.forEach { Text(HistoryText.repLine(it), style = MaterialTheme.typography.bodySmall) }
+            val open = expanded == r.sessionId
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = SquatPalette.PanelHigh,
+                modifier = Modifier.fillMaxWidth().clickable { expanded = if (open) null else r.sessionId },
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(dateFormat.format(Date(r.startedWallMs)), style = MaterialTheme.typography.titleMedium)
+                            Text("${r.methodId} · ${HistoryText.duration(r.durationMs)}",
+                                style = MaterialTheme.typography.bodySmall, color = SquatPalette.Muted)
+                        }
+                        Text("${r.completed}", style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Black, color = SquatPalette.Mint)
+                        Spacer(Modifier.width(4.dp))
+                        Text("lượt", style = MaterialTheme.typography.labelMedium, color = SquatPalette.Muted)
+                    }
+                    if (r.interrupted > 0) {
+                        Text("${r.interrupted} lần gián đoạn (không tính)", style = MaterialTheme.typography.bodySmall,
+                            color = SquatPalette.Amber)
+                    }
+                    if (open) {
+                        Detail("Cấu hình ${r.configStatus}")
+                        Detail(HistoryText.assessedWith(r))
+                        Detail(HistoryText.side(r))
+                        HistoryText.feedbackSummary(r)?.let { Detail(it) }
+                        val hasTemplate = r.template != null && (r.side == null || r.template.side == r.side.side)
+                        r.reps.forEach { RepRow(it, hasTemplate) }
                         if (!templateLocked && r.referenceMeasurements.size >= TemplateBuilder.MIN_REFERENCE_REPS) {
                             OutlinedButton(onClick = { onUseAsTemplate(r) }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Dùng phiên này làm mẫu (${r.referenceMeasurements.size} lần)")
@@ -143,4 +165,62 @@ fun HistorySection(
             }
         }
     }
+}
+
+@Composable
+private fun TemplateCard(template: SquatTemplate?, locked: Boolean, onClear: () -> Unit) {
+    Surface(shape = RoundedCornerShape(18.dp), color = SquatPalette.Mint.copy(alpha = 0.10f), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Mẫu C1/C2", style = MaterialTheme.typography.labelLarge, color = SquatPalette.Mint)
+            if (template != null) {
+                Text(HistoryText.template(template), style = MaterialTheme.typography.bodyMedium)
+                if (!locked) TextButton(onClick = onClear) { Text("Bỏ mẫu (C1/C2 về UNKNOWN)") }
+            } else {
+                Text("Chưa có mẫu: C1/C2 là UNKNOWN. Mở một phiên tập chuẩn (≥ ${TemplateBuilder.MIN_REFERENCE_REPS} lần) và chọn làm mẫu.",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Detail(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = SquatPalette.Muted)
+}
+
+@Composable
+private fun RepRow(rep: RepRecord, hasTemplate: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().background(SquatPalette.Panel, RoundedCornerShape(12.dp)).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("#${rep.ordinal}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(36.dp))
+        if (rep.outcome == RepOutcome.INTERRUPTED) {
+            Text("Gián đoạn lúc ${HistoryText.duration(rep.offsetMs)} · không tính",
+                style = MaterialTheme.typography.bodySmall, color = SquatPalette.Amber)
+            return@Row
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            rep.measurement?.let {
+                Text("gối ${it.minKneeDeg.toInt()}° · xuống ${HudText.seconds(it.descentMs)} · lên ${HudText.seconds(it.ascentMs)}",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MiniChip(HudText.criterion("Độ sâu", rep.c1, hasTemplate))
+                MiniChip(HudText.criterion("Nhịp", rep.c2, hasTemplate))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniChip(chip: CriterionChip) {
+    val color = SquatPalette.of(chip.tone)
+    Text(
+        "${chip.name}: ${chip.value}",
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+    )
 }
