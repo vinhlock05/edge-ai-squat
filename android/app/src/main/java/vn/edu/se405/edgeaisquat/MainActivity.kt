@@ -97,9 +97,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import vn.edu.se405.edgeaisquat.domain.feature.ObservedSide
 import vn.edu.se405.edgeaisquat.ui.live.Banner
 import vn.edu.se405.edgeaisquat.ui.live.Glass
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -496,7 +493,7 @@ private fun CameraScreen(activity: ComponentActivity) {
                     if (overlayEnabled && currentOverlay != null) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             if (size.width.toInt() == currentOverlay.viewWidth && size.height.toInt() == currentOverlay.viewHeight) {
-                                drawSquatChain(currentOverlay.points, live?.side?.side)
+                                drawPose(currentOverlay.points)
                             }
                         }
                     }
@@ -743,33 +740,6 @@ private fun DrawScope.drawPose(points: Map<Int, Offset>) {
         drawCircle(SquatPalette.Ink, radius = 6.dp.toPx(), center = it)
         drawCircle(Color.White, radius = 4.dp.toPx(), center = it)
     }
-}
-
-/**
- * Live overlay: the whole MediaPipe skeleton, thin and white, so the user sees both sides
- * are tracked. Once calibration has chosen the leg, that side's shoulder-hip-knee-ankle
- * chain (the joints the analysis reads) is drawn on top in mint and the knee is ringed.
- */
-private fun DrawScope.drawSquatChain(points: Map<Int, Offset>, side: ObservedSide?) {
-    for ((start, end) in POSE_CONNECTIONS) {
-        val a = points[start]
-        val b = points[end]
-        if (a != null && b != null) drawLine(Color.White.copy(alpha = 0.6f), a, b, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-    }
-    points.values.forEach {
-        drawCircle(SquatPalette.Ink, radius = 5.dp.toPx(), center = it)
-        drawCircle(Color.White, radius = 3.dp.toPx(), center = it)
-    }
-    val s = side ?: return
-    val chain = listOf(s.shoulder, s.hip, s.knee, s.ankle).map { points[it] }
-    chain.zipWithNext().forEach { (a, b) ->
-        if (a != null && b != null) drawLine(SquatPalette.Mint, a, b, strokeWidth = 7.dp.toPx(), cap = StrokeCap.Round)
-    }
-    chain.filterNotNull().forEach {
-        drawCircle(SquatPalette.Ink, radius = 9.dp.toPx(), center = it)
-        drawCircle(Color.White, radius = 6.dp.toPx(), center = it)
-    }
-    points[s.knee]?.let { drawCircle(SquatPalette.Mint, radius = 16.dp.toPx(), center = it, style = Stroke(width = 3.dp.toPx())) }
 }
 
 @Composable
