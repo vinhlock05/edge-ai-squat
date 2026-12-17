@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import java.nio.ByteBuffer
@@ -33,8 +32,10 @@ class PoseEngine(
     private val session: SessionController,
     private val onResult: (PoseObservation, OrientedFrame) -> Unit,
     private val onError: (String, SessionToken, Long) -> Unit,
-    /** Which bundle to run; Full and Lite share everything else (CPU, VIDEO, 1 pose). */
+    /** Which bundle to run; Full and Lite share everything else (VIDEO, 1 pose). */
     private val model: PoseModel = PoseModel.FULL,
+    /** Where inference runs; CPU unless the GPU comparison is being measured. */
+    private val delegate: PoseDelegate = PoseDelegate.DEFAULT,
 ) : AutoCloseable {
     companion object {
         // Multiple Activity instances may overlap during rotation; do not allow
@@ -109,7 +110,7 @@ class PoseEngine(
                         modelBuffer = buffer
                         val base = BaseOptions.builder()
                             .setModelAssetBuffer(buffer)
-                            .setDelegate(Delegate.CPU)
+                            .setDelegate(delegate.mediaPipe)
                             .build()
                         val options = PoseLandmarker.PoseLandmarkerOptions.builder()
                             .setBaseOptions(base)
@@ -122,7 +123,7 @@ class PoseEngine(
                         initializationFailed = true
                         frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.ERROR)
                         if (!closed.get() && session.accepts(token)) {
-                            onError("Không khởi tạo được pose ${model.label}/CPU: ${error.message ?: error.javaClass.simpleName}", token, frame.lifecycleEpoch)
+                            onError("Không khởi tạo được pose ${model.label}/${delegate.label}: ${error.message ?: error.javaClass.simpleName}", token, frame.lifecycleEpoch)
                         }
                         return@execute
                     }
@@ -174,7 +175,7 @@ class PoseEngine(
                     }
                 } catch (error: Exception) {
                     if (!closed.get() && session.accepts(token)) {
-                        onError("Lỗi pose Full/CPU: ${error.message ?: error.javaClass.simpleName}", token, frame.lifecycleEpoch)
+                        onError("Lỗi pose ${model.label}/${delegate.label}: ${error.message ?: error.javaClass.simpleName}", token, frame.lifecycleEpoch)
                     }
                 } finally {
                     busy.set(false)

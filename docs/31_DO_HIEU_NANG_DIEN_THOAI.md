@@ -1,6 +1,6 @@
 # Đo hiệu năng trên điện thoại: protocol (chốt 14/12/2026, trước khi đo)
 
-Trả lời góp ý của thầy SE405: **thời gian xử lý** của mô hình trên điện thoại, so Full với Lite.
+Trả lời góp ý của thầy SE405: **thời gian xử lý** của mô hình trên điện thoại, so Full với Lite, và một cách tối ưu: chạy pose trên **GPU** thay vì CPU (phần G).
 
 Đánh số trong slide SE400: đây là **T2** (Full/Lite, độ trễ, tài nguyên). `docs/27` cũ gọi độ trễ là "T3"; T3 trong SE400 là độ phân giải/FPS camera, ngoài phạm vi.
 
@@ -10,11 +10,11 @@ Tài liệu này chỉ là protocol. Kết quả ghi ở mục "Kết quả" sau
 
 | Mục | Giá trị |
 |---|---|
-| Code | nhánh `feature/d14-measure-prep` tại `96a8913` (giao diện HUD mới: camera một vùng riêng, chữ số ở dải trên/dưới; `domain/` không đổi so với `main` 772b56c nên cách đếm và chấm giữ nguyên), build debug với `-PcollectPoseTrace=true` |
-| APK | `app-debug-trace-96a8913-full-lite.apk`, SHA-256 `dd3e7419…3da2` |
+| Code | `main` + nhánh `feature/a06-gpu-delegate` tại `328a2ee` (thêm lựa chọn CPU/GPU; giao diện HUD mới: camera một vùng riêng, chữ số ở dải trên/dưới; `domain/` không đổi so với `main` 772b56c nên cách đếm và chấm giữ nguyên), build debug với `-PcollectPoseTrace=true` |
+| APK | `app-debug-trace-328a2ee-full-lite.apk`, SHA-256 `c4de1073…5cf1` |
 | Model trong APK | Full `4eaa5eb7…c4ad`, Lite `59929e1d…574a` (app tự kiểm hash khi mở trace) |
 | Thiết bị | Xiaomi POCO 2511FPC34G, Android 17 (API 37, bản `CP2A.260605.016`, đọc qua `adb` ngày 14/12); duy nhất một máy, không có máy quay thứ hai |
-| Suy luận | MediaPipe Tasks 1.0.0, CPU, `RunningMode.VIDEO`; CameraX `STRATEGY_KEEP_ONLY_LATEST` |
+| Suy luận | MediaPipe Tasks 1.0.0, `RunningMode.VIDEO`, CPU (mặc định) hoặc GPU (⚙ → Chạy pose trên); CameraX `STRATEGY_KEEP_ONLY_LATEST` |
 
 **Điều kiện cố định cả buổi:**
 - Cùng chỗ đứng, cùng ánh sáng phòng.
@@ -39,6 +39,7 @@ Ghi giờ bắt đầu/kết thúc từng phần vào `moc-thoi-gian.txt` của 
 | D | Video demo | 4 tình huống, xem `reports/demo/KICH_BAN_DEMO.md` |
 | E | C1/C2 | Bỏ mẫu cũ (nếu có), dựng mẫu từ 5 lượt chuẩn, rồi 20 lượt theo thứ tự ở mục 5, khung xương Ẩn |
 | F | T4 | Xem `docs/33_T4_ANH_SANG_CHE_KHUAT.md` |
+| G | CPU so với GPU | Ngay sau B+C, nghỉ 5'. 4 lượt **GPU**: Full → Lite → Full → Lite, làm y như lượt B (cùng thời lượng, cùng lệnh đo tài nguyên với `--config-id <full|lite>_gpu --model-profile <Full|Lite>_GPU`). So với 4 lượt CPU của phần B |
 
 ### Mỗi lượt B
 
@@ -50,6 +51,12 @@ Ghi giờ bắt đầu/kết thúc từng phần vào `moc-thoi-gian.txt` của 
 3. Bắt đầu phiên, hiệu chỉnh, rồi squat đều liên tục khoảng 4 phút 30 giây (khoảng 1 lượt/3 s, đếm nhịp).
 4. Bấm ô đỏ "■ Dừng ghi kiểm thử" trên màn hình. Kéo trace về `trace/d14_<model>_<n>/` bằng `pull_pose_trace.py`.
 5. Nghỉ 2 phút rồi sang lượt tiếp.
+
+### Phần G (CPU so với GPU)
+
+- Chọn ⚙ → "Chạy pose trên: GPU" trước mỗi lượt; trace ghi `delegate=GPU` trong `metadata.csv`.
+- GPU không khởi tạo được (app báo lỗi "Không khởi tạo được pose …/GPU") thì ghi nguyên văn lỗi, chụp màn hình, bỏ phần G. Kết quả khi đó là "GPU không chạy được trên máy này", không phải thiếu số.
+- Cùng chỉ số và cửa sổ đo như phần B (mục 3). Báo thêm: tỉ lệ thời gian pose GPU/CPU (p50) cho từng model.
 
 ### Lượt pin (C2)
 
@@ -88,6 +95,7 @@ Ghi giờ bắt đầu/kết thúc từng phần vào `moc-thoi-gian.txt` của 
 - scrcpy bắt điện thoại mã hoá video màn hình suốt phần B/C. Tải này như nhau cho Full và Lite (cùng cấu hình), nhưng số tuyệt đối gồm cả nó; người dùng thật không có tải này.
 - Video sạch là bản quay màn hình đã cắt vùng camera: đã bị thu nhỏ theo khung preview và nén lại, không phải ảnh gốc từ camera.
 - Một người vừa tập vừa đo vừa gán nhãn.
+- Phần G chạy sau phần B nên máy đã ấm hơn; GPU vì vậy bị bất lợi về nhiệt, ghi kèm nhiệt pin đầu mỗi lượt. PCK chỉ đo cho CPU (chạy offline trên PC); độ chính xác điểm khi chạy GPU không được đo riêng.
 
 ## 5. Thứ tự 20 lượt phần E (C1/C2)
 
