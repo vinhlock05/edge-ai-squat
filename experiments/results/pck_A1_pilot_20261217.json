@@ -1,0 +1,123 @@
+{
+  "schema": "pck-summary-v1",
+  "labels": "pck_keypoints_A1.csv",
+  "alphas": [
+    0.05,
+    0.1
+  ],
+  "normalisation": "hand-label leg length |hip-knee|+|knee-ankle|",
+  "models": {
+    "Full": {
+      "clips": [
+        "subject_001_squat_bad_side",
+        "subject_002_squat_bad_side",
+        "subject_002_squat_good_side",
+        "subject_003_squat_bad_side",
+        "subject_003_squat_good_side"
+      ],
+      "frames_used": 62,
+      "frames_excluded_not_visible": 38,
+      "frames_no_pose": 4,
+      "knee_angle": {
+        "n": 58,
+        "mean_abs_deg": 25.54425643082849,
+        "median_abs_deg": 9.562247656082782,
+        "max_abs_deg": 132.799758161476
+      },
+      "other_side_closer": {
+        "n": 58,
+        "frames": 6
+      },
+      "joints": {
+        "hip": {
+          "n": 62,
+          "missing": 4,
+          "pck@0.05": 25.8,
+          "pck@0.10": 43.5,
+          "correct@0.05": 16,
+          "correct@0.10": 27
+        },
+        "knee": {
+          "n": 62,
+          "missing": 4,
+          "pck@0.05": 32.3,
+          "pck@0.10": 64.5,
+          "correct@0.05": 20,
+          "correct@0.10": 40
+        },
+        "ankle": {
+          "n": 62,
+          "missing": 4,
+          "pck@0.05": 12.9,
+          "pck@0.10": 71.0,
+          "correct@0.05": 8,
+          "correct@0.10": 44
+        }
+      },
+      "all": {
+        "n": 186,
+        "missing": 12,
+        "pck@0.05": 23.7,
+        "pck@0.10": 59.7,
+        "correct@0.05": 44,
+        "correct@0.10": 111
+      }
+    },
+    "Lite": {
+      "clips": [
+        "subject_001_squat_bad_side",
+        "subject_002_squat_bad_side",
+        "subject_002_squat_good_side",
+        "subject_003_squat_bad_side",
+        "subject_003_squat_good_side"
+      ],
+      "frames_used": 62,
+      "frames_excluded_not_visible": 38,
+      "frames_no_pose": 5,
+      "knee_angle": {
+        "n": 57,
+        "mean_abs_deg": 30.807598354209826,
+        "median_abs_deg": 15.101723063278804,
+        "max_abs_deg": 128.6295727944086
+      },
+      "other_side_closer": {
+        "n": 57,
+        "frames": 13
+      },
+      "joints": {
+        "hip": {
+          "n": 62,
+          "missing": 5,
+          "pck@0.05": 9.7,
+          "pck@0.10": 35.5,
+          "correct@0.05": 6,
+          "correct@0.10": 22
+        },
+        "knee": {
+          "n": 62,
+          "missing": 5,
+          "pck@0.05": 16.1,
+          "pck@0.10": 37.1,
+          "correct@0.05": 10,
+          "correct@0.10": 23
+        },
+        "ankle": {
+          "n": 62,
+          "missing": 5,
+          "pck@0.05": 6.5,
+          "pck@0.10": 32.3,
+          "correct@0.05": 4,
+          "correct@0.10": 20
+        }
+      },
+      "all": {
+        "n": 186,
+        "missing": 15,
+        "pck@0.05": 10.8,
+        "pck@0.10": 34.9,
+        "correct@0.05": 20,
+        "correct@0.10": 65
+      }
+    }
+  }
+}
