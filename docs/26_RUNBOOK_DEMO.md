@@ -35,7 +35,7 @@ adb install -r android\app\build\outputs\apk\debug\app-debug.apk
 
 ## 3. Đặt máy
 
-- Điện thoại dựng đứng, nhìn **nghiêng từ bên trái** người tập (code đang dùng `ObservedSide.LEFT`).
+- Điện thoại dựng đứng, nhìn **nghiêng** người tập, trái hay phải đều được (app tự chọn chân nhìn rõ hơn).
 - Thấy rõ vai, hông, gối, cổ chân. Khoảng cách 2–3 m.
 - Đủ sáng, nền ít người qua lại.
 
