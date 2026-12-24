@@ -3,6 +3,7 @@ import csv
 import hashlib
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 
 import prepare_own_clip as prep
@@ -92,6 +93,30 @@ class EncodeTest(unittest.TestCase):
             times = [float(f.pts * f.time_base) for f in frames]
             self.assertEqual(sorted(times), times)
             self.assertAlmostEqual(9 / 15, times[-1] - times[0], places=2)
+
+    def test_uneven_frame_times_are_kept_not_rounded_to_the_average_rate(self):
+        try:
+            import av
+            import numpy as np
+        except ImportError:
+            self.skipTest("PyAV/numpy not installed")
+        ticks = [0, 3000, 5700, 9900, 12600]  # 1/90000 s, e.g. a screen recording
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "in.mp4"
+            with av.open(str(source), "w") as out:
+                stream = out.add_stream("libx264", rate=30)
+                stream.width, stream.height, stream.pix_fmt = 64, 32, "yuv420p"
+                stream.codec_context.time_base = Fraction(1, 90000)
+                for tick in ticks:
+                    frame = av.VideoFrame.from_ndarray(np.zeros((32, 64, 3), dtype=np.uint8), format="rgb24")
+                    frame.pts, frame.time_base = tick, Fraction(1, 90000)
+                    out.mux(stream.encode(frame))
+                out.mux(stream.encode())
+            target = Path(temporary) / "out.mp4"
+            prep.write_upright(source, target, 0)
+            with av.open(str(target)) as check:
+                times = [f.time for f in check.decode(check.streams.video[0])]
+        self.assertEqual(ticks, [round((t - times[0]) * 90000) for t in times])
 
 
 if __name__ == "__main__":

@@ -93,7 +93,7 @@ def write_upright(source: Path, target: Path, degrees: int, still: Path | None =
                     encoder = out.add_stream("libx264", rate=stream.average_rate or 30)
                     encoder.width, encoder.height = int(rgb.shape[1]) // 2 * 2, int(rgb.shape[0]) // 2 * 2
                     encoder.pix_fmt = "yuv420p"
-                    encoder.time_base = frame.time_base
+                    encoder.codec_context.time_base = frame.time_base
                     encoder.options = {"crf": "12", "preset": "medium"}
                     first_pts = frame.pts
                 rgb = rgb[:encoder.height, :encoder.width]
