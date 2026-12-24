@@ -105,6 +105,41 @@ Sinh một lần bằng `random.Random(20261214).shuffle`, gồm 5 lượt mỗi
 
 Đây là thứ tự **dự định**. Nhãn thật gán lại từ video sạch (bản ghi scrcpy đã cắt vùng camera, không thấy kết quả app), vì lượt tập có thể lệch ý định.
 
-## Kết quả
+## Kết quả (24 và 25/12/2026)
 
-Chưa đo.
+### Khác với quy trình ở trên
+
+- **Nhịp tập:** 1 lượt squat mỗi 30 giây, thay cho khoảng 1 lượt mỗi 3 giây ở mục 2. Đổi trước khi đo, áp dụng cho mọi lượt.
+- **Bản app:** GPU đo trên bản đã sửa lỗi lặp nạp model (PR #40), CPU ngày 24/12 đo trên bản trước đó.
+- **Không làm:** pin khi rút sạc (C2) và ánh sáng, che khuất (phần F). Máy cắm sạc trong mọi lượt.
+
+### Trước khi tối ưu bước chép ảnh (24/12)
+
+| Lượt | Độ trễ p50 / p95 (ms) | Pose p50 / p95 (ms) | Khung/giây | Khung bỏ | RAM trung vị (MB) | Nhiệt pin (°C) |
+|---|---|---|---|---|---|---|
+| Full CPU 1 | 118,9 / 136,5 | 66,0 / 79,0 | 10,8 | 50,2% | 272 | 42,1–42,3 |
+| Full CPU 2 | 127,9 / 153,6 | 71,9 / 87,6 | 9,9 | 50,8% | 262 | 43,0–43,2 |
+| Lite CPU 1 | 96,3 / 116,3 | 44,5 / 54,5 | 11,8 | 45,4% | 245 | 42,9 |
+| Lite CPU 2 | 101,2 / 122,4 | 47,2 / 59,3 | 11,2 | 46,4% | 248 | 43,3–43,4 |
+| Full GPU 1 | 82,5 / 101,7 | 33,0 / 45,7 | 18,7 | 15,2% | 289 | 42,7 |
+| Full GPU 2 | 80,7 / 100,2 | 32,4 / 44,9 | 18,7 | 17,8% | 285 | 41,9–42,3 |
+| Lite GPU 1 | 81,7 / 100,0 | 32,6 / 44,2 | 19,0 | 13,4% | 297 | 42,8 |
+| Lite GPU 2 | 85,4 / 104,4 | 32,5 / 45,0 | 18,3 | 9,3% | 283 | 42,5–42,6 |
+
+- Full CPU 2 có 2 lần nạp lại model trong cửa sổ đo. Các lượt khác không có.
+- Android không báo quá nhiệt ở mẫu nào.
+- Chép và xoay ảnh mất 41–45 ms ở mọi cấu hình, lâu hơn cả pose khi chạy GPU.
+
+### Sau khi tối ưu bước chép ảnh (25/12, PR #42, chỉ đo Full)
+
+| Lượt | Chép ảnh p50 (ms) | Độ trễ p50 / p95 (ms) | Pose p50 / p95 (ms) | Khung/giây | Khung bỏ | Nhiệt pin (°C) |
+|---|---|---|---|---|---|---|
+| Full CPU 1 | 3,7 | 68,0 / 80,8 | 56,6 / 67,4 | 12,7 | 57,5% | 37,4–39,2 |
+| Full CPU 2 | 4,4 | 80,9 / 101,3 | 68,8 / 82,0 | 10,4 | 65,3% | 42,8–43,1 |
+| Full GPU 1 | 4,7 | 58,6 / 78,6 | 42,1 / 60,6 | 15,0 | 49,8% | 42,2–42,5 |
+| Full GPU 2 | 4,8 | 59,3 / 77,7 | 42,8 / 60,6 | 14,9 | 50,3% | 43,3–43,4 |
+
+- **Độ trễ giảm** khoảng 28% trên GPU và 37–43% trên CPU.
+- **GPU mất khoảng 20% số khung/giây.** Camera giờ đưa đủ 30 khung/giây, pose mất khoảng 42 ms, nên cứ hai khung thì một khung đến lúc đang bận và bị bỏ. Thời gian pose trên GPU cũng tăng từ 33 lên 42 ms, chưa rõ nguyên nhân.
+- Lượt Full CPU 1 đo khi máy còn mát, nên không kết luận tối ưu làm tăng khung/giây trên CPU.
+- "Trước" và "sau" đo ở hai ngày khác nhau. Độ chính xác khung xương trên GPU chưa được đo.

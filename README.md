@@ -1,88 +1,126 @@
-# Dự án Android phân tích squat bằng Edge AI
+# Edge AI Squat
 
-Nhóm xây dựng ứng dụng phân tích biên độ và nhịp squat từ camera nhìn nghiêng, suy luận tại điện thoại và phản hồi bằng hình ảnh, âm thanh. Dự án dùng chung hướng nghiên cứu với seminar SE400 về Edge Computing with AI và phát triển phần ứng dụng cho SE405.
+Ứng dụng Android đếm lượt squat và chấm độ sâu, nhịp tập ngay trên điện thoại, từ camera nhìn nghiêng. App nhắc bằng giọng nói tiếng Việt, chạy được khi tắt mạng, và không lưu ảnh hay video.
 
-**Ngày khởi tạo tài liệu: 21/10/2026.**
+Đồ án môn **SE405 – Chuyên đề Mobile và Pervasive Computing**. Mã nguồn: https://github.com/vinhlock05/edge-ai-squat
 
-**Cập nhật 28/11/2026:**
-- App đã có luồng live camera → MediaPipe Full/CPU → hiệu chỉnh → B0 hoặc P1 → phản hồi trung tính và âm thanh → lịch sử phiên.
-- Có chính sách thiếu dữ liệu 3 mức, phục hồi không nối chu kỳ dở, và replay B0/P1 trên cùng dữ liệu.
-- **Chưa có:** C1/C2 (luôn UNKNOWN), nhãn để tính độ chính xác, benchmark chính thức, mô hình tự huấn luyện.
+## Nhóm thực hiện
 
-## Demo nhanh
-
-- [Runbook build, chạy và demo](docs/26_RUNBOOK_DEMO.md)
-- [Trạng thái và bằng chứng](docs/27_TRANG_THAI_BANG_CHUNG.md): PASS / NOT_RUN / DIAGNOSTIC
-- [Các điểm lệch thiết kế so với GĐ2/GĐ3](docs/DESIGN_DEVIATIONS.md)
-- Tài liệu từng task:
-  - [A05 điều phối và thiếu dữ liệu](docs/14_A05_DIEU_PHOI.md)
-  - [B04 P1 live](docs/22_B04_P1_LIVE.md)
-  - [B05 replay và chỉ số](docs/23_B05_REPLAY_METRICS.md)
-  - [C03 phản hồi](docs/24_C03_FEEDBACK.md)
-  - [C04 lịch sử](docs/25_C04_HISTORY.md)
-
-## Bắt đầu đọc
-
-1. [Đề cương dự án](docs/01_DE_CUONG_DU_AN.md): mục tiêu, phạm vi, đóng góp và sản phẩm.
-2. [Phương pháp AI](docs/02_PHUONG_PHAP_AI.md): nghiên cứu pose, B0, P1 và giới hạn kết luận.
-3. [Kiến trúc Android](docs/03_KIEN_TRUC_ANDROID.md): module, thời gian, camera, trạng thái và phản hồi.
-4. [Dữ liệu và gán nhãn](docs/04_DU_LIEU_VA_GAN_NHAN.md): cách quay, chia người, gán nhãn và kiểm tra.
-5. [Thực nghiệm và chỉ số](docs/05_THUC_NGHIEM_VA_CHI_SO.md): chất lượng khớp, phân tích động tác, độ trễ, pin và nhiệt.
-6. [Kế hoạch và phân công](docs/06_KE_HOACH_VA_PHAN_CONG.md): nhiệm vụ ba thành viên, đầu ra và nghiệm thu.
-7. [Liên kết SE400 và SE405](docs/07_LIEN_KET_SE400_SE405.md): tái sử dụng nghiên cứu, phân biệt báo cáo hai môn.
-8. [Nguồn tham khảo](docs/08_NGUON_THAM_KHAO.md): tài liệu chính thức và cách dùng nguồn.
-9. [Cấu trúc và biểu mẫu](docs/09_CAU_TRUC_VA_BIEU_MAU.md): vị trí lưu dữ liệu, cấu hình và log.
-10. [Thiết kế CSDL và ERD](docs/10_THIET_KE_CSDL.md): sáu bảng Room, khóa, quan hệ và ràng buộc trước khi code.
-11. [Task code cho nhóm](docs/11_TASK_CODE_CHO_NHOM.md): công việc A01–A06, B01–B06, C01–C06, phụ thuộc và nghiệm thu.
-12. [Hồ sơ dữ liệu pilot](docs/12_HO_SO_DU_LIEU_PILOT.md): nguồn, quyền sử dụng, sáu video ứng viên và split theo người đang đề xuất.
-13. [Contract và bộ điều khiển phiên A02](docs/13_HOP_DONG_A02.md): trạng thái, token và trách nhiệm của các module khi tích hợp.
-14. [Giao diện phiên tập C02](docs/20_C02_SESSION_UI.md): khung giao diện, fixture mô phỏng và các phần chưa nối vào app thật.
-15. [Công cụ gán nhãn pilot C05](docs/18_C05_GAN_NHAN_PILOT.md): xem video gốc và ghi bản nháp riêng.
-16. [Cầu nối replay B03](docs/18_B03_REPLAY_BRIDGE.md) và [thành phần thời gian B04](docs/19_B04_TEMPORAL_PRIMITIVE.md): cách chạy chẩn đoán và giới hạn.
-17. [Kiểm kê ứng viên development B01](docs/21_B01_DEVELOPMENT_INVENTORY.md): truy vết file đề xuất và kiểm tra trùng byte trước khi chốt split.
-
-Bản Word để nhóm đọc và trao đổi nằm trong `docs/word/`: [đề cương](docs/word/DE_CUONG_DU_AN_EDGE_AI_SQUAT.docx) và [phân công](docs/word/KE_HOACH_VA_PHAN_CONG_NHOM_3_NGUOI.docx). Nguồn Markdown trong `docs/` phục vụ chỉnh sửa và quản lý phiên bản. Khi đổi nội dung đề cương hoặc phân công, cập nhật nguồn trước và xuất lại Word để hai bản thống nhất. ERD và backlog task là tài liệu bổ sung ngày 28/10/2026.
-
-## Thành viên
-
-| Thành viên | MSSV | Trách nhiệm chính |
+| Thành viên | MSSV | Phụ trách |
 |---|---|---|
-| Tôn Vĩnh Lộc | 23520867 | Kiến trúc, camera, tích hợp và đo hiệu năng |
-| Đào Lê Bảo Ngọc | 23521019 | Mô hình pose, B0/P1 và phân tích kết quả |
-| Dương Khánh Ngọc | 23521020 | Giao diện, âm thanh, Room và điều phối dữ liệu |
+| Tôn Vĩnh Lộc | 23520867 | Kiến trúc, camera, tích hợp, đo hiệu năng |
+| Đào Lê Bảo Ngọc | 23521019 | Mô hình pose, phương pháp B0/P1, phân tích kết quả |
+| Dương Khánh Ngọc | 23521020 | Giao diện, âm thanh, cơ sở dữ liệu Room |
 
-Cả ba cùng thu thập, gán nhãn, kiểm thử và viết báo cáo. Phân công chi tiết nằm trong tài liệu 06.
+## App làm được gì
+
+- **Đếm lượt squat** bằng máy trạng thái bốn pha: đứng, xuống, đáy, lên. Lượt dở không được tính.
+- **Chấm độ sâu (C1) và nhịp (C2)** so với mẫu của chính người tập, dựng từ một buổi tập chuẩn có ít nhất 3 lượt.
+- **Nhắc bằng giọng nói** khi xuống chưa đủ sâu, xuống hoặc lên quá nhanh, quá chậm.
+- **Tự nhận lại người tập** khi ra khỏi khung hình rồi quay vào.
+- **Lưu lịch sử** từng lượt trên máy.
+- **Đổi cấu hình trong ⚙:** phương pháp B0 hoặc P1, mô hình Full hoặc Lite, chạy trên CPU hoặc GPU.
+
+## Cách hoạt động
+
+```
+Camera (CameraX, chỉ giữ ảnh mới nhất)
+  → chép và xoay ảnh
+  → MediaPipe Pose Landmarker (33 điểm khớp)
+  → góc gối, làm mượt, máy trạng thái (B0 hoặc P1)
+  → so với mẫu cá nhân (C1, C2)
+  → giao diện, giọng nói, lịch sử (Room)
+```
+
+- **B0** làm mượt góc gối theo từng khung hình.
+- **P1** làm mượt theo thời gian thật giữa hai khung hình, thêm kiểm tra chất lượng dữ liệu, thời gian giữ pha và chặn góc nhảy bất thường.
+
+## Cài đặt
+
+### Cách 1: cài file APK
+
+Chép file APK trong gói nộp vào điện thoại Android 8.0 trở lên rồi mở để cài, hoặc cắm cáp và chạy:
+
+```powershell
+adb install -r edge-ai-squat-v1.0.apk
+```
+
+### Cách 2: build từ mã nguồn
+
+**Cần có:** Android Studio (JDK 17 hoặc JBR 21), Android SDK Platform 35, Build Tools 35.0.0.
+
+1. Tải hai mô hình của MediaPipe và đặt vào `android/app/src/main/assets/`. Hai file này không nằm trong Git.
+
+   | File | Nguồn | SHA-256 |
+   |---|---|---|
+   | `pose_landmarker_full.task` | https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task | `4eaa5eb7a98365221087693fcc286334cf0858e2eb6e15b506aa4a7ecdcec4ad` |
+   | `pose_landmarker_lite.task` | https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task | `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a` |
+
+2. Mở thư mục `android/` bằng Android Studio, chờ đồng bộ xong rồi bấm Run. Lần đầu cần mạng để tải thư viện.
+
+Hoặc build bằng dòng lệnh trên Windows, trong thư mục `android/`:
+
+```powershell
+.\gradlew.ps1 :app:assembleDebug
+```
+
+Chạy test:
+
+```powershell
+.\gradlew.ps1 :app:testDebugUnitTest
+```
+
+## Cách dùng
+
+1. Dựng điện thoại đứng, cách người tập khoảng 2–3 m. Đứng **nghiêng** với camera, thấy đủ từ vai tới cổ chân.
+2. Mở app, cho phép dùng camera, đứng thẳng và yên tới khi app báo đã hiệu chỉnh.
+3. Bấm **Bắt đầu tập** và squat.
+4. Bấm **Kết thúc & lưu**, mở **Lịch sử** để xem từng lượt.
+5. Muốn app chấm độ sâu và nhịp: tập một buổi chuẩn ít nhất 3 lượt, mở buổi đó trong Lịch sử, chọn **Dùng phiên này làm mẫu**.
+
+## Kết quả chính
+
+Đo trên một máy Xiaomi POCO 2511FPC34G (Android 17), bản debug, một người tập, máy cắm sạc.
+
+**Tốc độ**, mô hình Full, sau khi tối ưu bước chép ảnh, hai lượt mỗi cấu hình:
+
+| | Khung/giây | Độ trễ trung vị | Độ trễ p95 |
+|---|---|---|---|
+| CPU | 12,7 và 10,4 | 68 và 81 ms | 81 và 101 ms |
+| GPU | 15,0 và 14,9 | 59 và 59 ms | 79 và 78 ms |
+
+Độ trễ tính từ lúc app nhận khung hình tới lúc giao diện cập nhật, chưa gồm thời gian của camera. Trước khi tối ưu, GPU có độ trễ khoảng 82 ms nhưng đạt 18,7 khung/giây: bản tối ưu giảm độ trễ và mất khoảng 20% số khung/giây.
+
+**Chấm động tác** trên điện thoại, 26 lượt, phương pháp B0, Full, CPU:
+
+| Đếm lượt | Độ sâu (C1) | Nhịp (C2) |
+|---|---|---|
+| 26/26 | 23/26 | 17/21 (lượt nhanh chỉ 6/10) |
+
+**Độ chính xác khung xương** so với nhãn tay (PCK@0,10, 62 khung hình): Full 59,7%, Lite 34,9%.
+
+**So sánh B0 và P1:** khi giảm từ 30 xuống 8 khung/giây, góc gối của B0 đổi 12,1–13,7°, của P1 đổi 0,9–1,2°. P1 chưa đếm hay chấm đúng hơn B0.
+
+## Giới hạn
+
+- Chỉ thử với một người tập trên một điện thoại, người tập tự gán nhãn.
+- Chưa kiểm thử điều kiện thiếu sáng và bị che khuất.
+- Chưa đo mức hao pin khi rút sạc.
+- Lượt xuống quá nhanh còn bị bỏ sót.
 
 ## Cấu trúc thư mục
 
-```text
-edge-ai-squat/
-  docs/                  Đề cương và đặc tả nguồn
-    word/                Hai bản Word để đọc và bàn giao
-  android/               Project Android Kotlin Compose A01
-  research/              Thực nghiệm pose và thuật toán phân tích
-    pose/ baseline/ proposed/ optional-model/
-  configs/               Cấu hình có phiên bản và mẫu tham chiếu
-  data/                  Dữ liệu quản lý theo participant và session
-    manifests/ raw/ annotations/ processed/ splits/
-  models/                Model và hồ sơ nguồn, giấy phép, mã băm
-    pose/ custom/
-  experiments/           Protocol, log từng lượt và kết quả tổng hợp
-    protocols/ runs/ results/
-  assets/                Âm thanh và tư liệu tham chiếu
-    audio/ reference/
-  tests/scenarios/       Kịch bản kiểm thử và biên bản
-  reports/               Báo cáo, bảng số liệu và tài liệu demo
-  tools/documents/       Công cụ xuất lại tài liệu Word
-  .work/                 Bản render và kiểm tra nội bộ
-```
+| Thư mục | Nội dung |
+|---|---|
+| `android/` | Mã nguồn ứng dụng (Kotlin, Jetpack Compose) |
+| `research/` | Công cụ chạy lại dữ liệu, tính chỉ số, đo hiệu năng (Python) |
+| `experiments/` | Quy trình đo, nhãn và kết quả tổng hợp |
+| [`docs/`](docs/README.md) | Tài liệu thiết kế và kết quả từng phần |
+| `configs/` | Mẫu cấu hình của B0 và P1 |
+| `reports/` | Kịch bản demo |
 
-`android/` chứa project Gradle và hướng dẫn build; `research/pose/` có công cụ replay pilot, còn phương pháp và luồng tập vẫn đang phát triển. README tại từng thư mục nêu đầu vào và đầu ra cần tạo. Không chuyển mã AR cũ vào đây.
+## Thư viện chính
 
-## Làm việc trên GitHub
+MediaPipe Tasks Vision 1.0.0, CameraX 1.4.2, Jetpack Compose, Room, Kotlin 2.0.21.
 
-Đọc [CONTRIBUTING.md](CONTRIBUTING.md) để nhận task, tạo nhánh và review. Repo ban đầu chỉ có tài liệu, thiết kế, biểu mẫu và khung thư mục. Chưa có CI build app hoặc issue tự động; các task được theo dõi từ tài liệu 11 cho tới khi nhóm tạo bảng công việc.
-
-## Bước tiếp theo
-
-Thực hiện pilot nhỏ để kiểm tra góc quay, tiêu chí, khả năng gán nhãn và thiết bị. Sau pilot, khóa phiên bản protocol, danh sách người phát triển/test và cấu hình trước khi thu bộ chính. Các giá trị chưa có cơ sở được giữ `null` trong mẫu cấu hình; không chạy mẫu như cấu hình đã hiệu chỉnh.
+Cách nhận việc, tạo nhánh và review: xem [CONTRIBUTING.md](CONTRIBUTING.md).
