@@ -52,13 +52,12 @@ class PoseEngine(
     private val busy = AtomicBoolean(false)
     private val frameIds = AtomicLong(0)
 
-    // Fields below are used only on the worker. Keep the direct model buffer
-    // alive for the lifetime of the native task.
-    private var landmarker: PoseLandmarker? = null
-    private var modelBuffer: ByteBuffer? = null
-    private var generation: Long? = null
+    /** Keeps the direct model buffer alive for the lifetime of the native task. */
+    private class LoadedModel(val landmarker: PoseLandmarker, @Suppress("unused") val buffer: ByteBuffer)
+
+    // Fields below are used only on the worker.
+    private val slot = EngineSlot<LoadedModel> { it.landmarker.close() }
     private var lastTimestampMs = -1L
-    private var initializationFailed = false
 
     fun submit(frame: OrientedFrame) {
         val token = frame.sessionToken ?: run {
@@ -90,42 +89,21 @@ class PoseEngine(
                         frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.STALE)
                         return@execute
                     }
-                    if (generation != token.engineGeneration) {
-                        landmarker?.close()
-                        landmarker = null
-                        modelBuffer = null
-                        generation = token.engineGeneration
-                        lastTimestampMs = -1L
-                        initializationFailed = false
-                    }
-                    if (initializationFailed) {
-                        frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.ERROR)
-                        return@execute
-                    }
-                    val engine = landmarker ?: try {
-                        // Each task gets its own buffer. Reusing setModelAssetPath while
-                        // another task is live can truncate the shared MediaPipe cache.
-                        val bytes = context.assets.open(model.assetName).use { it.readBytes() }
-                        val buffer = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
-                        modelBuffer = buffer
-                        val base = BaseOptions.builder()
-                            .setModelAssetBuffer(buffer)
-                            .setDelegate(delegate.mediaPipe)
-                            .build()
-                        val options = PoseLandmarker.PoseLandmarkerOptions.builder()
-                            .setBaseOptions(base)
-                            .setRunningMode(RunningMode.VIDEO)
-                            .setNumPoses(1)
-                            .build()
-                        PoseLandmarker.createFromOptions(context, options).also { landmarker = it }
-                    } catch (error: Exception) {
-                        modelBuffer = null
-                        initializationFailed = true
-                        frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.ERROR)
-                        if (!closed.get() && session.accepts(token)) {
-                            onError("Không khởi tạo được pose ${model.label}/${delegate.label}: ${error.message ?: error.javaClass.simpleName}", token, frame.lifecycleEpoch)
+                    val engine = when (val acquired = slot.acquire(token.engineGeneration, ::loadModel)) {
+                        is EngineSlot.Acquired.Ready -> acquired.engine.landmarker
+                        EngineSlot.Acquired.JustLoaded -> {
+                            lastTimestampMs = -1L
+                            frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.STALE)
+                            return@execute
                         }
-                        return@execute
+                        is EngineSlot.Acquired.Failed -> {
+                            frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.ERROR)
+                            val error = acquired.error
+                            if (error != null && !closed.get() && session.accepts(token)) {
+                                onError("Không khởi tạo được pose ${model.label}/${delegate.label}: ${error.message ?: error.javaClass.simpleName}", token, frame.lifecycleEpoch)
+                            }
+                            return@execute
+                        }
                     }
                     if (closed.get() || !session.accepts(token)) {
                         frame.trace?.record(TraceStage.POSE_DROPPED, TraceReason.STALE)
@@ -189,8 +167,25 @@ class PoseEngine(
         synchronized(lock) {
             if (!closed.compareAndSet(false, true)) return
             // This runs after any outstanding inference; no bitmap/MPImage is freed early.
-            worker.execute { synchronized(nativeLock) { landmarker?.close(); landmarker = null; modelBuffer = null } }
+            worker.execute { synchronized(nativeLock) { slot.release() } }
             worker.shutdown()
         }
+    }
+
+    private fun loadModel(): LoadedModel {
+        // Each task gets its own buffer. Reusing setModelAssetPath while
+        // another task is live can truncate the shared MediaPipe cache.
+        val bytes = context.assets.open(model.assetName).use { it.readBytes() }
+        val buffer = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); rewind() }
+        val base = BaseOptions.builder()
+            .setModelAssetBuffer(buffer)
+            .setDelegate(delegate.mediaPipe)
+            .build()
+        val options = PoseLandmarker.PoseLandmarkerOptions.builder()
+            .setBaseOptions(base)
+            .setRunningMode(RunningMode.VIDEO)
+            .setNumPoses(1)
+            .build()
+        return LoadedModel(PoseLandmarker.createFromOptions(context, options), buffer)
     }
 }
