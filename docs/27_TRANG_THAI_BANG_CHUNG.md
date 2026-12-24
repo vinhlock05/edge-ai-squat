@@ -1,4 +1,4 @@
-# Trạng thái và bằng chứng (cập nhật 29/11/2026)
+# Trạng thái và bằng chứng (cập nhật 25/12/2026)
 
 ## Quy ước trạng thái
 
@@ -12,10 +12,10 @@
 
 | Hạng mục | Trạng thái | Bằng chứng / ghi chú |
 |---|---|---|
-| Build debug, unit test, lint | PASS | 217 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi |
+| Build debug, unit test, lint | PASS | 25/12/2026: 256 test, 0 lỗi, 2 skip (runner chỉ chạy khi bật tay); lint 0 lỗi |
 | Cài và mở app, preview camera, pose Full/CPU | PASS | Xiaomi 2511FPC34G, Android 16, 28/11/2026. Không có người trong khung thì hiện UNKNOWN |
 | Đưa app xuống nền rồi mở lại | PASS | 2 lần, không crash, cùng PID (bản PR #18 và PR #19) |
-| Hiệu chỉnh khi có người, đếm squat thật | NOT_RUN | Cần người tập trước camera |
+| Hiệu chỉnh khi có người, đếm squat thật | PASS | Xiaomi 2511FPC34G, 22/12/2026: đếm 26/26 lượt, 1 người. Chạy được ở chế độ máy bay |
 | Thiếu dữ liệu 3 mức, phục hồi không nối chu kỳ | PASS-JVM | `LiveWorkoutCoordinatorTest`, `MissingDataPolicyTest`. Chưa có bằng chứng trên điện thoại |
 | P1 live (EMA Δt, cửa sổ chất lượng, dwell, chặn tốc độ góc) | PASS-JVM | `P1EngineTest`, `P1MotionAnalyzerTest`. Chọn B0/P1 được trên app |
 | Phản hồi trung tính và âm thanh | PASS-JVM | `FeedbackControllerTest`. Có mẫu thì thêm 1 câu sửa độ sâu/nhịp mỗi lần (DV12). Chưa nghe thử khi có người tập |
@@ -32,19 +32,12 @@
 | T1 trên tập test có nhãn: MAE số lần | PASS | `docs/29`. 14 video test, 1 người gán nhãn, tham số khóa ở tag `t1-params-locked-20261205`. MAE B0 4,43; P1 4,64 (P1 không tốt hơn B0); chỉ đếm thiếu. 3 video ngược phía chân đều đếm 0 (DV14) |
 | T1 sau khi sửa DV14 (post-hoc) | DIAGNOSTIC | `docs/29`, mục post-hoc. Cùng 14 video, cùng pose và nhãn; chỉ đổi cách chọn chân. MAE B0 1,93; P1 2,07: P1 vẫn không tốt hơn B0. Không thay kết quả khóa. Clip tự quay chân phải (bằng chứng độc lập, 10/12): 2 clip chọn đúng RIGHT, đếm 19/19 cho B0 và P1 |
 | Macro F1 pha, ghép sự kiện, coverage C1/C2 | NOT_RUN | Chưa có nhãn pha/sự kiện. Split vẫn `PROPOSED_NOT_LOCKED` |
-| Độ chính xác C1/C2 (so với nhãn) | DIAGNOSTIC | `docs/30`. Buổi 10/12, 1 người, B0, mẫu cá nhân, 26 lần có nhãn từ video đã che kết quả (người tập tự gán). C1 đúng 21/26: bắt đủ 5 lần nông nhưng báo nông nhầm 5 lần, đều là lần xuống nhanh. C2 đúng 12/21, bỏ sót 6/11 lần nhanh vì biên ±35% rộng |
-| T2: Full so với Lite (chất lượng pose) | DIAGNOSTIC | `docs/28`. 5 clip, 2.359 frame. Coverage, visibility, độ rung, độ lệch Lite–Full. Chưa có PCK so với nhãn tay |
+| Độ chính xác C1/C2 (so với nhãn) | DIAGNOSTIC | Buổi 22/12, 1 người, B0, Full/CPU, 26 lượt, người tập tự gán nhãn từ video đã xáo thứ tự và che kết quả: C1 đúng 23/26, C2 đúng 17/21 (nhanh 6/10, chậm 5/5, chuẩn 6/6). Buổi 10/12 (`docs/30`, bản app cũ, mẫu khác): C1 21/26, C2 12/21 |
+| T2: Full so với Lite (chất lượng pose) | DIAGNOSTIC | `docs/28` (5 clip, 2.359 frame) và `research/pck` (62 frame có nhãn tay, 1 người gán): PCK@0,10 Full 59,7%, Lite 34,9% |
 | T2: Full so với Lite (đếm squat) | DIAGNOSTIC | B05 `pilot_full/lite_20261129_7321a7d`. Bản Full trùng lượt `56d1636`. Chưa có nhãn |
-| T3: độ trễ p50/p95, FPS, frame bỏ | NOT_RUN | Lượt trace 09/11 (p50 96 ms, p95 115 ms, 458 frame) **chỉ là smoke test**, không phải benchmark. App đã chọn được Full/Lite, mỗi model một trace. Thời gian trên PC (`docs/28`) không thay được số trên điện thoại |
-| T4: ánh sáng/che khuất → tỉ lệ UNKNOWN | NOT_RUN | Cần quay có kiểm soát |
-| Bộ nhớ, pin, nhiệt | NOT_RUN | Có công cụ A06, chưa chạy theo protocol |
-
-## Nhóm cần cung cấp
-
-1. Nhãn số lần (và nếu có thể, nhãn pha) cho các clip pilot/dev theo protocol `docs/04`. Dùng file `clip_id,reference_completed_reps,label_status` với trạng thái `VALIDATED`.
-2. Khóa split dev/test và xử lý 2 nhóm video trùng byte.
-3. Một buổi chạy trên điện thoại có người tập: kịch bản `docs/26` mục 4, và một lượt đo hiệu năng theo mục 5.
-4. Review người cho các PR. Phần hiện có chỉ là review AI.
+| T3: độ trễ p50/p95, FPS, frame bỏ | PASS | `docs/31`, 24 và 25/12: Full/Lite trên CPU/GPU, trước và sau khi tối ưu bước chép ảnh. 1 máy, bản debug |
+| T4: ánh sáng/che khuất → tỉ lệ UNKNOWN | NOT_RUN | Không làm trong đợt này, để lại cho hướng phát triển |
+| Bộ nhớ, nhiệt | PASS | `docs/31`. Pin khi rút sạc: NOT_RUN |
 
 ## Đối chiếu hash commit (sửa committer 05/12/2026)
 
