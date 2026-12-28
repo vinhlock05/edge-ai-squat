@@ -2,9 +2,13 @@
 
 Ứng dụng Android đếm lượt squat và chấm độ sâu, nhịp tập ngay trên điện thoại, từ camera nhìn nghiêng. App nhắc bằng giọng nói tiếng Việt, chạy được khi tắt mạng, và không lưu ảnh hay video.
 
-Đồ án môn **SE405 – Chuyên đề Mobile và Pervasive Computing**. Mã nguồn: https://github.com/vinhlock05/edge-ai-squat
+Đồ án môn **SE405 – Chuyên đề Mobile và Pervasive Computing**, lớp SE405.R11, giảng viên Nguyễn Tấn Toàn. Phiên bản hiện tại: **1.0.1**.
+
+Mã nguồn: https://github.com/vinhlock05/edge-ai-squat
 
 ## Nhóm thực hiện
+
+Nhóm 7, lớp SE405.R11.
 
 | Thành viên | MSSV | Phụ trách |
 |---|---|---|
@@ -35,6 +39,24 @@ Camera (CameraX, chỉ giữ ảnh mới nhất)
 - **B0** làm mượt góc gối theo từng khung hình.
 - **P1** làm mượt theo thời gian thật giữa hai khung hình, thêm kiểm tra chất lượng dữ liệu, thời gian giữ pha và chặn góc nhảy bất thường.
 
+## Môi trường chạy
+
+| Mục | Giá trị |
+|---|---|
+| Nền tảng | Android, không có bản iOS |
+| Phiên bản | Tối thiểu Android 8.0 (API 26), nhắm tới Android 15 (API 35) |
+| Máy đã thử | Xiaomi POCO 2511FPC34G, Android 17 |
+| Quyền | Chỉ camera. App không có quyền mạng |
+| Máy chủ, tài khoản, khóa API | Không có. Không cần file `.env` |
+
+## Cơ sở dữ liệu
+
+App dùng SQLite qua Room, tự tạo file `squat-history.db` trong vùng riêng của app ở lần mở đầu tiên. Không phải cài đặt hay nạp dữ liệu gì thêm.
+
+Bảy bảng: `exercise_definition`, `template_version`, `workout_session`, `analysis_segment`, `repetition_result`, `criterion_assessment`, `feedback_event`. Thiết kế chi tiết: [docs/10_THIET_KE_CSDL.md](docs/10_THIET_KE_CSDL.md).
+
+Chỉ lưu số và chữ, không lưu ảnh hay video. App tắt sao lưu lên đám mây. Muốn xóa lịch sử thì xóa dữ liệu ứng dụng trong cài đặt Android.
+
 ## Cài đặt
 
 ### Cách 1: cài file APK
@@ -42,8 +64,10 @@ Camera (CameraX, chỉ giữ ảnh mới nhất)
 Chép file APK trong gói nộp vào điện thoại Android 8.0 trở lên rồi mở để cài, hoặc cắm cáp và chạy:
 
 ```powershell
-adb install -r edge-ai-squat-v1.0.apk
+adb install -r edge-ai-squat-v1.0.1.apk
 ```
+
+File này là bản release, ký bằng khóa thử nghiệm của nhóm. Android có thể hỏi cho phép cài từ nguồn ngoài cửa hàng.
 
 ### Cách 2: build từ mã nguồn
 
@@ -61,8 +85,10 @@ adb install -r edge-ai-squat-v1.0.apk
 Hoặc build bằng dòng lệnh trên Windows, trong thư mục `android/`:
 
 ```powershell
-.\gradlew.ps1 :app:assembleDebug
+.\gradlew.ps1 :app:assembleRelease
 ```
+
+APK tự build được ký bằng khóa thử nghiệm trên máy của bạn, nên phải gỡ bản cài từ gói nộp trước khi cài đè.
 
 Chạy test:
 
@@ -80,7 +106,7 @@ Chạy test:
 
 ## Kết quả chính
 
-Đo trên một máy Xiaomi POCO 2511FPC34G (Android 17), bản debug, một người tập, máy cắm sạc.
+Đo trên một máy Xiaomi POCO 2511FPC34G (Android 17), các bản debug dựng trước bản 1.0, một người tập, máy cắm sạc. Bản 1.0.1 chưa được đo lại tốc độ.
 
 **Tốc độ**, mô hình Full, sau khi tối ưu bước chép ảnh, hai lượt mỗi cấu hình:
 
