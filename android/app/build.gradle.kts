@@ -23,8 +23,8 @@ android {
         applicationId = "vn.edu.se405.edgeaisquat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.1"
         buildConfigField(
             "boolean",
             "COLLECT_POSE_TRACE",
@@ -35,6 +35,14 @@ android {
             "SHOW_POSE_DIAGNOSTICS",
             providers.gradleProperty("showPoseDiagnostics").map { it == "true" }.orElse(false).get().toString(),
         )
+    }
+
+    buildTypes {
+        release {
+            // Course build, not a store build: signed with the local debug key so it installs
+            // directly and keeps the history of an earlier debug install on the same machine.
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     buildFeatures {
